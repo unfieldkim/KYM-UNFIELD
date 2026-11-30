@@ -3290,10 +3290,14 @@ async function requestOTP(id){
   if(typeof u!=='string'||!u.startsWith('wss://'))throw new AuthError('Deriv did not return a valid WebSocket URL.',false);
   return u;
 }
-function send(o){return new Promise((res,rej)=>{
+const WANT={balance:'balance',ticks_history:'history',active_symbols:'active_symbols',buy:'buy',proposal_open_contract:'proposal_open_contract'};
+function send(o,ms){return new Promise((res,rej)=>{
   if(!S.ws||S.ws.readyState!==1)return rej(new Error('Not connected'));
-  const id=S.rid++;S.pend.set(id,{res,rej});S.ws.send(JSON.stringify({...o,req_id:id}));
-  setTimeout(()=>{if(S.pend.delete(id))rej(new Error('Request timed out'));},15000);});}
+  const id=S.rid++,k=Object.keys(o).find(x=>WANT[x]);
+  const t=setTimeout(()=>{if(S.pend.delete(id)){console.warn('[WS] timeout',o);rej(new Error('Request timed out'));}},ms||15000);
+  S.pend.set(id,{res:v=>{clearTimeout(t);res(v);},rej:e=>{clearTimeout(t);rej(e);},want:o.subscribe?WANT[k]:null});
+  console.debug('[WS→]',JSON.stringify(o).slice(0,200));
+  S.ws.send(JSON.stringify({...o,req_id:id}));});}
 function pushTick(q,pip){
   const d=Number(q.toFixed(pip).slice(-1));state.price=q;state.lastDigit=d;
   state.digits.unshift(d);if(state.digits.length>200)state.digits.pop();
@@ -3311,8 +3315,10 @@ function connectWebSocket(url){return new Promise((res,rej)=>{
   let opened=false;const ws=new WebSocket(url);S.ws=ws;
   ws.onopen=()=>{opened=true;S.hb=setInterval(()=>ws.readyState===1&&ws.send('{"ping":1}'),30000);res();};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data);}catch{return;}
-    const p=S.pend.get(m.req_id);
-    if(p){S.pend.delete(m.req_id);m.error?p.rej(Object.assign(new Error(m.error.message),{code:m.error.code})):p.res(m);}
+    console.debug('[WS←]',String(e.data).slice(0,300));
+    let rid=m.req_id,p=S.pend.get(rid);
+    if(!p&&m.msg_type&&m.msg_type!=='tick'&&m.msg_type!=='ping'){for(const [i,x] of S.pend){if(x.want===m.msg_type){rid=i;p=x;break;}}}
+    if(p){S.pend.delete(rid);m.error?p.rej(Object.assign(new Error(m.error.message),{code:m.error.code})):p.res(m);}
     else if(m.error&&m.msg_type==='buy')showToast('Deriv: '+m.error.message,'error');
     handle(m);};
   ws.onerror=()=>{if(!opened)rej(new AuthError('WebSocket connection failed.',false));};
@@ -3328,11 +3334,19 @@ async function subscribeTicks(){
 }
 async function initializeTradingSession(){
   const s=Auth.session;setStatus('Subscribing to balance and ticks…',85);
-  const b=await send({balance:1,subscribe:1});
-  if(b.balance?.loginid&&b.balance.loginid!==s.login_id)throw new AuthError('Connected account does not match the selected account.',true);
-  state.currency=b.balance.currency;s.currency=b.balance.currency;
+  let b=null;
+  try{b=await send({balance:1,subscribe:1},20000);}
+  catch(e){if(e.message!=='Request timed out')throw e;b=await send({balance:1,subscribe:1},20000).catch(()=>null);}
+  if(b?.balance){
+    if(b.balance.loginid&&b.balance.loginid!==s.login_id)throw new AuthError('Connected account does not match the selected account.',true);
+    state.currency=b.balance.currency;s.currency=b.balance.currency;
+  }else{
+    const a=s.account_list.find(x=>x.account_id===s.login_id)||{};
+    state.balance=Number(a.balance||0);state.equity=state.balance;state.currency=a.currency||'USD';
+    showToast('Balance stream is slow - showing account balance for now','warn');
+  }
   send({active_symbols:'brief'}).then(m=>{state.activeSymbols=m.active_symbols;}).catch(()=>{});
-  await subscribeTicks();
+  subscribeTicks().catch(e=>{showToast('Tick subscription failed: '+e.message+' - retrying','warn');setTimeout(()=>{if(S.ws&&S.ws.readyState===1)subscribeTicks().catch(()=>{});},3000);});
   s.connection_status='connected';S.retries=0;applyUI();
   el('auth-overlay').classList.add('hidden');document.body.style.overflow='';setStatus('');
   showToast('Connected: '+label(s.account_type)+' '+s.login_id,'success');
