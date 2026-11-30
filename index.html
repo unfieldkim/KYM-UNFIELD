@@ -202,7 +202,7 @@
           </button>
           <div class="flex items-center gap-2">
             <span class="text-sm font-medium" id="current-module-title">Dashboard</span>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-tzx-panel text-tzx-muted border border-tzx-border" id="market-badge">R_100</span>
+            <span class="hidden text-xs px-2 py-0.5 rounded-full bg-tzx-panel text-tzx-muted border border-tzx-border" id="market-badge">R_100</span>
           </div>
         </div>
         <div class="flex items-center gap-3 md:gap-5">
@@ -544,6 +544,18 @@ function openModal(title, body, onConfirm) {
   $('#modal-body').textContent = body;
   $('#modal-overlay').classList.remove('hidden');
   $('#modal-confirm-btn').onclick = () => { closeModal(); onConfirm && onConfirm(); };
+}
+
+/** Clears one bot's Recent Trades panel (account-wide History page and stats are untouched). New trades show up again as they settle. */
+const BOT_NAMES = { EO: 'Even/Odd', OU: 'Over/Under', MD: 'Match/Differ', RF: 'Rise/Fall', CFD: 'CFD' };
+function clearBotTrades(type) {
+  const n = state.trades.filter(t => t.type === type && !t.cleared).length;
+  if (!n) { showToast('Recent Trades is already empty', 'info'); return; }
+  openModal('Clear Recent Trades', `Clear ${n} trade${n === 1 ? '' : 's'} from the ${BOT_NAMES[type] || type} Recent Trades list? Your full History page and stats are not affected.`, () => {
+    state.trades.forEach(t => { if (t.type === type) t.cleared = true; });
+    showToast(`${BOT_NAMES[type] || type} Recent Trades cleared. New trades will appear here and notify you as they settle.`, 'success');
+    renderPage();
+  });
 }
 
 // ===================== MARKET ENGINE: live Deriv ticks (see Deriv session script) =====================
@@ -1407,11 +1419,11 @@ function renderEO(el) {
         <div class="glass rounded-xl border border-tzx-border overflow-hidden">
           <div class="px-3 py-2 border-b border-tzx-border flex items-center justify-between">
             <span class="text-[10px] text-tzx-muted uppercase tracking-wider">Trade History</span>
-            <button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button>
+            <div class="flex items-center gap-3"><button class="text-[10px] text-tzx-red hover:underline" onclick="clearBotTrades('EO')" title="Clear Recent Trades">CLEAR</button><button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button></div>
           </div>
           <div class="max-h-48 overflow-y-auto">
             ${(() => {
-              const list = state.trades.filter(t => t.type === 'EO').slice(0, 12);
+              const list = state.trades.filter(t => t.type === 'EO' && !t.cleared).slice(0, 12);
               if (!list.length) return '<div class="px-3 py-8 text-center text-xs text-tzx-muted">No trades yet<br><span class="text-[10px]">Start trading to see your history here</span></div>';
               return `<table class="w-full text-[11px]">
                 <thead class="text-tzx-muted sticky top-0 bg-tzx-surface">
@@ -1687,11 +1699,11 @@ function renderOU(el) {
         <div class="glass rounded-xl border border-tzx-border overflow-hidden">
           <div class="px-3 py-2 border-b border-tzx-border flex items-center justify-between">
             <span class="text-[10px] text-tzx-muted uppercase tracking-wider">Recent Trades</span>
-            <button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button>
+            <div class="flex items-center gap-3"><button class="text-[10px] text-tzx-red hover:underline" onclick="clearBotTrades('OU')" title="Clear Recent Trades">CLEAR</button><button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button></div>
           </div>
           <div class="max-h-44 overflow-y-auto">
             ${(() => {
-              const list = state.trades.filter(t => t.type === 'OU').slice(0, 10);
+              const list = state.trades.filter(t => t.type === 'OU' && !t.cleared).slice(0, 10);
               if (!list.length) return '<div class="px-3 py-8 text-center text-xs text-tzx-muted">No trades yet<br><span class="text-[10px]">Start trading to see your history</span></div>';
               return `<table class="w-full text-[11px]">
                 <thead class="text-tzx-muted sticky top-0 bg-tzx-surface">
@@ -1947,11 +1959,11 @@ function renderMD(el) {
         <div class="glass rounded-xl border border-tzx-border overflow-hidden">
           <div class="px-3 py-2 border-b border-tzx-border flex items-center justify-between">
             <span class="text-[10px] text-tzx-muted uppercase tracking-wider">Trade History</span>
-            <button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button>
+            <div class="flex items-center gap-3"><button class="text-[10px] text-tzx-red hover:underline" onclick="clearBotTrades('MD')" title="Clear Recent Trades">CLEAR</button><button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button></div>
           </div>
           <div class="max-h-48 overflow-y-auto">
             ${(() => {
-              const list = state.trades.filter(t => t.type === 'MD').slice(0, 12);
+              const list = state.trades.filter(t => t.type === 'MD' && !t.cleared).slice(0, 12);
               if (!list.length) return '<div class="px-3 py-8 text-center text-xs text-tzx-muted">No trades yet<br><span class="text-[10px]">Start trading to see your history here</span></div>';
               return `<table class="w-full text-[11px]">
                 <thead class="text-tzx-muted sticky top-0 bg-tzx-surface">
@@ -2202,11 +2214,11 @@ function renderRF(el) {
         <div class="glass rounded-xl border border-tzx-border overflow-hidden">
           <div class="px-3 py-2 border-b border-tzx-border flex items-center justify-between">
             <span class="text-[10px] text-tzx-muted uppercase tracking-wider">Trade History</span>
-            <button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button>
+            <div class="flex items-center gap-3"><button class="text-[10px] text-tzx-red hover:underline" onclick="clearBotTrades('RF')" title="Clear Recent Trades">CLEAR</button><button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">VIEW ALL</button></div>
           </div>
           <div class="max-h-48 overflow-y-auto">
             ${(() => {
-              const list = state.trades.filter(t => t.type === 'RF').slice(0, 12);
+              const list = state.trades.filter(t => t.type === 'RF' && !t.cleared).slice(0, 12);
               if (!list.length) return '<div class="px-3 py-8 text-center text-xs text-tzx-muted">No trades yet<br><span class="text-[10px]">Start trading to see your history here</span></div>';
               return `<table class="w-full text-[11px]">
                 <thead class="text-tzx-muted sticky top-0 bg-tzx-surface">
@@ -2519,11 +2531,11 @@ function renderCFD(el) {
         <div class="glass rounded-xl border border-tzx-border overflow-hidden">
           <div class="px-3 py-2 border-b border-tzx-border flex items-center justify-between">
             <span class="text-[10px] text-tzx-muted uppercase tracking-wider">Recent Trades</span>
-            <button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">View All</button>
+            <div class="flex items-center gap-3"><button class="text-[10px] text-tzx-red hover:underline" onclick="clearBotTrades('CFD')" title="Clear Recent Trades">CLEAR</button><button class="text-[10px] text-tzx-cyan hover:underline" onclick="navigate('history')">View All</button></div>
           </div>
           <div class="max-h-52 overflow-y-auto">
             ${(() => {
-              const list = state.trades.filter(t => t.type === 'CFD').slice(0, 12);
+              const list = state.trades.filter(t => t.type === 'CFD' && !t.cleared).slice(0, 12);
               if (!list.length) return '<div class="px-3 py-10 text-center text-xs text-tzx-muted"><div class="mb-2 opacity-40">📊</div>No trade history yet<br><span class="text-[10px]">Start trading to see your history</span></div>';
               return `<table class="w-full text-[11px]">
                 <thead class="text-tzx-muted sticky top-0 bg-tzx-surface">
