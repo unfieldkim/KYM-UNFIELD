@@ -1202,7 +1202,7 @@ function ouWaitRecoverySignal(plan) {
 
 /** Clickable trade options shared by the EO / OU / MD / RF bots: contract length in ticks + martingale on/off with multiplier. */
 function tradeOptions(k) {
-  const b = state[k], min = k === 'rf' ? 5 : 1, cur = Math.max(min, b.duration || min);
+  const b = state[k], min = 1, cur = Math.max(min, b.duration || min);
   const chip = (on, cls) => `px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all ${on ? cls : 'bg-tzx-panel border border-tzx-border text-tzx-textDim hover:border-tzx-green/50'}`;
   const ticks = []; for (let n = min; n <= 10; n++) ticks.push(n);
   const mults = [1.5, 2, 2.5, 3, 4, 5];
@@ -3509,7 +3509,17 @@ async function loginPAT(){await run(async()=>{
 function logout(msg){
   stopTrading();closeWS();Auth.session=null;state.balance=0;state.equity=0;state.openContracts=[];state.digits=[];state.ticks=[];
   el('pat-token').value='';el('acct-switch').classList.add('hidden');el('acct-pick').classList.add('hidden');el('auth-forms').classList.remove('hidden');
-  el('auth-overlay').classList.remove('hidden');setStatus('');setErr(msg||'');applyUI();try{updateLiveUI();}catch{}}
+  el('auth-overlay').classList.remove('hidden');setStatus('');setErr(msg||'');applyUI();try{updateLiveUI();}catch{}
+  /* Erase every stored detail of this account, then reload to a clean slate so nothing stays in memory either */
+  wipeAccountData();
+  if(msg){try{sessionStorage.setItem('tzx_msg',msg);}catch{}}
+  location.replace(location.pathname);}
+/** Removes saved token, remembered login, trade/scan/prediction logs and OAuth data from this device (only the sound preference is kept). */
+function wipeAccountData(){
+  try{Object.keys(localStorage).filter(k=>k.startsWith('tzx_')&&k!=='tzx_sound').forEach(k=>localStorage.removeItem(k));}catch{}
+  try{sessionStorage.clear();}catch{}
+  try{el('pat-token').value='';el('pat-remember').checked=false;}catch{}
+}
 const Auth={session:null,startOAuth,loginPAT,logout,
   ready:()=>!!(S.ws&&S.ws.readyState===1&&Auth.session?.connection_status==='connected'),
   switchAccount:id=>selectAccount(id).catch(e=>{showToast('Account switch failed: '+e.message,'error');if(e.fatal)logout(e.message);})};
@@ -3527,7 +3537,7 @@ window.placeTrade=function(type,direction,stake,extra={}){
   if(stake>state.balance)return showToast('Insufficient balance','error');
   const ct=CT[type]?.[direction];if(!ct)return showToast('Unsupported contract: '+type+' '+direction,'error');
   const go=async()=>{S.inflight++;try{
-    let dur=Math.max(1,Math.round(extra.duration||1));if(ct==='CALL'||ct==='PUT')dur=Math.max(5,dur);
+    let dur=Math.max(1,Math.round(extra.duration||1));
     const parameters={amount:stake,basis:'stake',contract_type:ct,currency:state.currency,duration:dur,duration_unit:'t',underlying_symbol:state.market};
     if(type==='OU')parameters.barrier=String(extra.threshold);if(type==='MD')parameters.barrier=String(extra.digit);
     const tSend=performance.now(),tClick=(extra.fromBot&&window.__tStart)?window.__tStart:tSend;window.__tStart=0;
@@ -3570,7 +3580,9 @@ window.startMarketEngine=()=>{};
 /* ---- init ---- */
 window.addEventListener('DOMContentLoaded',async()=>{
   try{const p=JSON.parse(localStorage.getItem('tzx_pat')||'null');if(p){el('pat-token').value=p.t;el('pat-remember').checked=true;}}catch{}
-  applyUI();await handleOAuthReturn();
+  applyUI();
+  try{const m=sessionStorage.getItem('tzx_msg');if(m){sessionStorage.removeItem('tzx_msg');setErr(m);}}catch{}
+  await handleOAuthReturn();
 });
 })();
 </script>
