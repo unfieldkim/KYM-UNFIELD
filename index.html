@@ -404,6 +404,8 @@ const state = {
     peakProfit: 0,
     martMult: 2,
     martingale: false,
+    recovery: false,   // Recovery ON/OFF (parameters are hardcoded in OU_RECOVERY_MAP)
+    recovering: false, // true while the bot is waiting to recover a loss
     stakeList: false,
     useTicks: true,
     useDuration: false,
@@ -997,6 +999,13 @@ function settleContract(c) {
   if (c.type === 'OU') {
     state.ou.tradesTaken += 1;
     state.ou.sessionProfit += profit;
+    // Recovery: a loss arms recovery, a win (normal or recovery) disarms it
+    if (state.ou.recovery && !won && ouRecoveryPlan()) {
+      if (!state.ou.recovering) showToast('Recovery armed — waiting for momentum spike', 'info');
+      state.ou.recovering = true;
+    } else {
+      state.ou.recovering = false;
+    }
     if (won) {
       state.ou.consecutiveLosses = 0;
       if (state.ou.martingale) state.ou.currentStake = state.ou.stake;
@@ -1105,7 +1114,8 @@ function botRiskCheck(key) {
   if (b.stoploss > 0 && b.sessionProfit <= -b.stoploss) return { msg: 'Stop loss hit', type: 'error', modal: 'loss' };
   if (b.trailStop > 0 && (b.peakProfit || 0) - b.sessionProfit >= b.trailStop) return { msg: 'Trailing stop hit', type: 'warn' };
   if (b.maxLosses > 0 && b.consecutiveLosses >= b.maxLosses) return { msg: 'Max consecutive losses reached', type: 'error' };
-  if (b.maxTrades > 0 && b.tradesTaken >= b.maxTrades) return { msg: 'Max trades per session reached', type: 'warn' };
+  const recoveryPending = key === 'ou' && b.recovery && b.recovering && !!ouRecoveryPlan();
+  if (b.maxTrades > 0 && b.tradesTaken >= b.maxTrades && !recoveryPending) return { msg: 'Max trades per session reached', type: 'warn' };
   return null;
 }
 
@@ -1135,6 +1145,61 @@ function showRiskModal(kind, amount) {
 }
 window.showRiskModal = showRiskModal;
 
+
+// ===================== OU RECOVERY (hardcoded — no visible parameters) =====================
+/** Original contract -> recovery contract. [side, barrier digit] */
+const OU_RECOVERY_MAP = {
+  Over:  { 0: ['Under', 6], 1: ['Under', 6], 2: ['Over', 3], 3: ['Under', 7] },
+  Under: { 9: ['Over', 3],  8: ['Over', 3],  7: ['Under', 6], 6: ['Over', 3] }
+};
+/** Recovery contract for the currently selected side + barrier, or null if none is defined. */
+function ouRecoveryPlan() {
+  const b = state.ou, m = OU_RECOVERY_MAP[b.selectedDirection];
+  const r = m && m[b.threshold];
+  return r ? { dir: r[0], th: r[1] } : null;
+}
+/** Momentum spike entry: newest tick is a hit, >=3 of the last 4 ticks are hits, and the recent hit rate beats the prior 20 ticks. */
+function ouRecoverySignal(dir, th) {
+  const d = state.digits;
+  if (d.length < 24) return false;
+  const hit = x => dir === 'Over' ? x > th : x < th;
+  if (!hit(d[0])) return false;
+  const recent = d.slice(0, 4).filter(hit).length;
+  const prior = d.slice(4, 24).filter(hit).length / 20;
+  return recent >= 3 && recent / 4 > prior;
+}
+/** Places one OU bot trade, then re-enters the bot cycle once it settles. */
+function ouPlaceBotTrade(direction, th, extra) {
+  const stake = state.ou.currentStake;
+  if (stake > state.balance || stake > state.settings.maxStake) {
+    state.ou.autoRunning = false;
+    showToast('Insufficient balance or stake limit', 'error');
+    if (state.currentPage === 'ou') renderPage();
+    return;
+  }
+  const prevConfirm = state.settings.confirmTrades;
+  state.settings.confirmTrades = false;
+  placeTrade('OU', direction, stake, { duration: state.ou.duration, threshold: th, fromBot: true, ...(extra || {}) });
+  state.settings.confirmTrades = prevConfirm;
+  waitSettled(() => { if (state.ou.autoRunning) runOUBotCycle(); });
+}
+/** Waits (tick by tick) for the momentum spike, then fires the recovery trade. */
+function ouWaitRecoverySignal(plan) {
+  const b = state.ou;
+  const poll = () => {
+    if (!b.autoRunning) return;
+    if (!b.recovery || !b.recovering) { runOUBotCycle(); return; }
+    const newest = state.ticks[0] && state.ticks[0].t;
+    if (newest !== b._recMark && ouRecoverySignal(plan.dir, plan.th)) {
+      b._recMark = newest;
+      ouPlaceBotTrade(plan.dir, plan.th, { recovery: true });
+      return;
+    }
+    setTimeout(poll, 100);
+  };
+  poll();
+}
+
 /** Clickable trade options shared by the EO / OU / MD / RF bots: contract length in ticks + martingale on/off with multiplier. */
 function tradeOptions(k) {
   const b = state[k], min = k === 'rf' ? 5 : 1, cur = Math.max(min, b.duration || min);
@@ -1155,7 +1220,12 @@ function tradeOptions(k) {
       <div class="text-[10px] text-tzx-muted mb-1">Stake multiplier after a loss</div>
       <div class="flex flex-wrap gap-1">${mults.map(x => `<button class="${chip(x === (b.martMult || 2), 'bg-tzx-cyan text-black')}" onclick="state.${k}.martMult=${x};state.${k}.martingale=true;renderPage()">×${x}</button>`).join('')}</div>
       <div class="text-[9px] text-tzx-muted mt-1">Stake resets to the base stake after a win.</div>`);
-  return `<div class="space-y-2">${t}${m}</div>`;
+  const rec = k !== 'ou' ? '' : wrap('recOpen', 'Recovery', b.recovery ? (b.recovering ? 'ON · recovering' : 'ON') : 'OFF',
+    `<div class="flex gap-1">
+        <button class="${chip(!b.recovery, 'bg-tzx-red text-white')}" onclick="state.${k}.recovery=false;state.${k}.recovering=false;renderPage()">OFF</button>
+        <button class="${chip(b.recovery, 'bg-tzx-green text-black')}" onclick="state.${k}.recovery=true;renderPage()">ON</button>
+      </div>`);
+  return `<div class="space-y-2">${t}${m}${rec}</div>`;
 }
 function riskSection(k) {
   const b = state[k];
@@ -1719,7 +1789,7 @@ function renderOU(el) {
                     <tr class="border-t border-tzx-border/60 hover:bg-white/5">
                       <td class="px-2 py-1.5 font-mono ${t.profit>=0?'text-tzx-green':'text-tzx-red'}">${t.profit>=0?'+':''}$${fmt(t.profit)}</td>
                       <td class="px-2 py-1.5"><span class="${t.result==='WIN'?'text-tzx-green':'text-tzx-red'}">${t.result}</span></td>
-                      <td class="px-2 py-1.5">${t.direction} ${t.threshold ?? ''}</td>
+                      <td class="px-2 py-1.5">${t.direction} ${t.threshold ?? ''}${t.recovery ? ' <span class="text-tzx-cyan">R</span>' : ''}</td>
                       <td class="px-2 py-1.5 text-right font-mono">$${t.stake}</td>
                     </tr>
                   `).join('')}
@@ -1743,7 +1813,7 @@ function toggleOUBot() {
     }
     state.ou.autoRunning = true;
     state.ou.currentStake = state.ou.stake;
-    state.ou.consecutiveLosses = 0; state.ou.sessionProfit = 0; state.ou.tradesTaken = 0; state.ou.peakProfit = 0;
+    state.ou.consecutiveLosses = 0; state.ou.sessionProfit = 0; state.ou.tradesTaken = 0; state.ou.peakProfit = 0; state.ou.recovering = false; state.ou._recMark = null;
         window.__tStart = performance.now();
     runOUBotCycle();
     showToast('OU Bot started — trading ' + state.ou.selectedDirection + ' @ threshold ' + state.ou.threshold, 'success');
@@ -1781,20 +1851,15 @@ function runOUBotCycle() {
   }
 
   const th = state.ou.threshold;
-  let stake = state.ou.currentStake;
-  if (stake > state.balance || stake > state.settings.maxStake) {
-    state.ou.autoRunning = false;
-    showToast('Insufficient balance or stake limit', 'error');
-    if (state.currentPage === 'ou') renderPage();
-    return;
+
+  // Recovery: after a loss, skip the normal contract and wait for a momentum spike on the recovery contract
+  if (state.ou.recovery && state.ou.recovering) {
+    const plan = ouRecoveryPlan();
+    if (plan) { ouWaitRecoverySignal(plan); return; }
+    state.ou.recovering = false;
   }
 
-  const prevConfirm = state.settings.confirmTrades;
-  state.settings.confirmTrades = false;
-  placeTrade('OU', direction, stake, { duration: state.ou.duration, threshold: th, fromBot: true });
-  state.settings.confirmTrades = prevConfirm;
-
-  waitSettled(() => { if (state.ou.autoRunning) runOUBotCycle(); });
+  ouPlaceBotTrade(direction, th);
 }
 
 // ----- MD MODULE (Digit frequency bot UI) -----
