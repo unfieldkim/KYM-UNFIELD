@@ -1,7 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/* Hide the OAuth redirect parameters (code/state) from the address bar immediately; the login code reads them from window.__oq */(function(){try{var q=location.search;if(/[?&](code|error)=/.test(q)){window.__oq=q;history.replaceState({},"",location.pathname);}}catch(e){}})();</script>
+<link rel="preconnect" href="https://auth.deriv.com" crossorigin>
+<link rel="preconnect" href="https://api.derivws.com" crossorigin>
+<script>/* Fast login: hide the OAuth redirect parameters at once and start the token exchange immediately, without waiting for the page's CDN scripts to finish loading. */(function(){try{var q=location.search;if(!/[?&](code|error)=/.test(q))return;window.__oq=q;history.replaceState({},"",location.pathname);
+var P=new URLSearchParams(q),sv=JSON.parse(sessionStorage.getItem("tzx_oauth")||"null");
+if(P.get("code")&&sv&&P.get("state")===sv.st&&Date.now()-sv.t<=600000){
+window.__oauthTx=fetch("https://auth.deriv.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",client_id:sv.appId,code:P.get("code"),code_verifier:sv.v,redirect_uri:"https://unfield.site"})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,status:r.status,j:j};},function(){return{ok:r.ok,status:r.status,j:{}};});});
+window.__oauthTx.catch(function(){});}}catch(e){}})();</script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="
@@ -876,7 +882,6 @@ const NAV = [
   { id: 'ou', label: 'OU — Over/Under', icon: 'arrow-up-down', short: 'OU' },
   { id: 'md', label: 'MD — Match/Differ', icon: 'equal', short: 'MD' },
   { id: 'rf', label: 'RF — Rise/Fall', icon: 'trending-up', short: 'RF' },
-  { id: 'tools', label: 'Tools', icon: 'wrench', short: 'T' },
   { id: 'cfd', label: 'CFD Trader', icon: 'candlestick-chart', short: 'CFD' },
   { id: 'copy', label: 'Copy Trade', icon: 'users', short: 'CT' },
   { id: 'scanner', label: 'AI Deep Scanner', icon: 'scan', short: 'AI' },
@@ -906,7 +911,7 @@ function renderTopTabs() {
   const bar = $('#top-tabs');
   if (!bar) return;
   const keep = bar.scrollLeft;
-  const TAB = { dashboard: 'Home', eo: 'EO', ou: 'OU', md: 'MD', rf: 'R/R', tools: 'Tools', cfd: 'CFD', copy: 'Copy', scanner: 'AI Scan', sgo: 'In/Out', premium: 'Premium', history: 'History', performance: 'Stats', risk: 'Risk', settings: 'Settings', connect: 'Connect' };
+  const TAB = { dashboard: 'Home', eo: 'EO', ou: 'OU', md: 'MD', rf: 'R/R', cfd: 'CFD', copy: 'Copy', scanner: 'AI Scan', sgo: 'In/Out', premium: 'Premium', history: 'History', performance: 'Stats', risk: 'Risk', settings: 'Settings', connect: 'Connect' };
   bar.innerHTML = NAV.map(item => `
     <button type="button" class="tab-chip ${state.currentPage === item.id ? 'active' : ''}" data-page="${item.id}" title="${item.label}" onclick="navigate('${item.id}')">${TAB[item.id] || item.label}</button>`).join('');
   bar.scrollLeft = keep;
@@ -1074,7 +1079,6 @@ function renderPage() {
     md: renderMD,
     rf: renderRF,
     sgo: renderSGO,
-    tools: renderTools,
     cfd: renderCFD,
     copy: renderCopy,
     scanner: renderScanner,
@@ -1115,8 +1119,15 @@ function botRiskCheck(key) {
   if (b.stoploss > 0 && b.sessionProfit <= -b.stoploss) return { msg: 'Stop loss hit', type: 'error', modal: 'loss' };
   if (b.trailStop > 0 && (b.peakProfit || 0) - b.sessionProfit >= b.trailStop) return { msg: 'Trailing stop hit', type: 'warn' };
   if (b.maxLosses > 0 && b.consecutiveLosses >= b.maxLosses) return { msg: 'Max consecutive losses reached', type: 'error' };
-  const recoveryPending = key === 'ou' && b.recovery && b.recovering && !!ouRecoveryPlan();
-  if (b.maxTrades > 0 && b.tradesTaken >= b.maxTrades && !recoveryPending) return { msg: 'Max trades per session reached', type: 'warn' };
+  /* Max trades: if the last allowed trade is a loss, keep trading (same stake/martingale rules, or the Recovery contract on Over/Under)
+     until one trade wins, then close. The other limits above (stop loss, take profit, trailing stop, max losses) still stop the bot. */
+  if (b.maxTrades > 0 && b.tradesTaken >= b.maxTrades) {
+    if (b.consecutiveLosses > 0) {
+      if (!b._maxNote) { b._maxNote = true; showToast('Max trades reached on a loss — waiting for a win to recover', 'info'); }
+    } else {
+      return { msg: b._maxNote ? 'Max trades reached — loss recovered, bot closed' : 'Max trades per session reached', type: b._maxNote ? 'success' : 'warn' };
+    }
+  } else { b._maxNote = false; }
   return null;
 }
 
@@ -2470,31 +2481,6 @@ function runRFBotCycle() {
   waitSettled(() => { if (state.rf.autoRunning) runRFBotCycle(); });
 }
 
-// ----- TOOLS -----
-function renderTools(el) {
-  el.innerHTML = `
-    <h1 class="text-xl font-semibold mb-6">Trading Tools</h1>
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      ${toolCard('Digit Analyzer', 'Frequency distribution of last digits', () => navigate('scanner'))}
-      ${toolCard('Even/Odd Analyzer', 'Rolling even/odd statistics', () => navigate('eo'))}
-      ${toolCard('Streak Analyzer', `Current streak: ${calcStreak()}`, null)}
-      ${toolCard('Tick Speed Monitor', 'Live Deriv stream', null)}
-      ${toolCard('Volatility Monitor', state.market.includes('100') ? 'High' : 'Medium', null)}
-      ${toolCard('Payout Calculator', 'Estimate returns for stake & duration', null)}
-      ${toolCard('Risk Calculator', 'Position sizing helper', () => navigate('risk'))}
-      ${toolCard('Trade Journal', 'Review recent activity', () => navigate('history'))}
-      ${toolCard('Session Stats', `P/L: $${fmt(state.risk.sessionPnL)}`, null)}
-    </div>
-  `;
-}
-function toolCard(title, desc, fn) {
-  return `<div class="glass rounded-xl p-4 border border-tzx-border module-card cursor-pointer" ${fn ? `onclick="(${fn})()"` : ''}>
-    <div class="font-medium mb-1">${title}</div>
-    <div class="text-xs text-tzx-muted">${desc}</div>
-  </div>`;
-}
-
-
 // ----- CFD -----
 function renderCFD(el) {
   const cfd = state.cfd;
@@ -3412,6 +3398,9 @@ async function subscribeTicks(){
 }
 async function initializeTradingSession(){
   const s=Auth.session;setStatus('Subscribing to balance and ticks…',85);
+  /* start market data at the same time as the balance request instead of after it */
+  send({active_symbols:'brief'}).then(m=>{state.activeSymbols=m.active_symbols;}).catch(()=>{});
+  subscribeTicks().catch(e=>{showToast('Tick subscription failed: '+e.message+' - retrying','warn');setTimeout(()=>{if(S.ws&&S.ws.readyState===1)subscribeTicks().catch(()=>{});},3000);});
   let b=null;
   try{b=await send({balance:1,subscribe:1},20000);}
   catch(e){if(e.message!=='Request timed out')throw e;b=await send({balance:1,subscribe:1},20000).catch(()=>null);}
@@ -3423,8 +3412,6 @@ async function initializeTradingSession(){
     state.balance=Number(a.balance||0);state.equity=state.balance;state.currency=a.currency||'USD';
     showToast('Balance stream is slow - showing account balance for now','warn');
   }
-  send({active_symbols:'brief'}).then(m=>{state.activeSymbols=m.active_symbols;}).catch(()=>{});
-  subscribeTicks().catch(e=>{showToast('Tick subscription failed: '+e.message+' - retrying','warn');setTimeout(()=>{if(S.ws&&S.ws.readyState===1)subscribeTicks().catch(()=>{});},3000);});
   s.connection_status='connected';S.retries=0;applyUI();
   el('auth-overlay').classList.add('hidden');document.body.style.overflow='';setStatus('');
   showToast('Connected: '+label(s.account_type)+' '+s.login_id,'success');
@@ -3496,10 +3483,13 @@ async function handleOAuthReturn(){
     if(q.get('error'))throw new AuthError(q.get('error')==='access_denied'?'Authorization was denied on Deriv.':'OAuth error: '+(q.get('error_description')||q.get('error')),true);
     if(!saved||Date.now()-saved.t>600000)throw new AuthError('OAuth session expired. Start the login again.',true);
     if(q.get('state')!==saved.st)throw new AuthError('OAuth state mismatch — response rejected.',true);
-    setStatus('Exchanging authorization code…',20);let r;
-    try{r=await fetch(D.tokenUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:saved.appId,code:q.get('code'),code_verifier:saved.v,redirect_uri:D.redirect})});}
-    catch(e){throw new AuthError('Token exchange failed (network/CORS): '+e.message,true);}
-    const j=await r.json().catch(()=>({}));
+    setStatus('Exchanging authorization code…',20);let r,j;
+    const pre=window.__oauthTx;window.__oauthTx=null;
+    if(pre){const x=await pre.catch(()=>null);if(x){r={ok:x.ok,status:x.status};j=x.j||{};}}
+    if(!r){
+      try{r=await fetch(D.tokenUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:saved.appId,code:q.get('code'),code_verifier:saved.v,redirect_uri:D.redirect})});}
+      catch(e){throw new AuthError('Token exchange failed (network/CORS): '+e.message,true);}
+      j=await r.json().catch(()=>({}));}
     if(!r.ok||!j.access_token)throw new AuthError('Token exchange failed: '+(j.error_description||j.error||('HTTP '+r.status)),true);
     await authenticateDeriv('oauth',j.access_token,saved.appId,j.expires_in);});
   return true;}
@@ -3594,7 +3584,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
 /* Welcome home (replaces the old dashboard): live, account-aware, honest about which features are available. */
 (function(){
 const FEAT=[['📈','Digit Flow Analysis','Digit distribution, transitions, streaks and gaps for every market, with statistics.','scanner','Live'],
- ['⚡','Ultra-Fast Bot','Momentum-scanning bot with a Differs, Over 1, Under 8 cycle and optional Even/Odd recovery.','premium','Live'],
+ ['⚡','Ultra-Fast Bot','','premium','Live'],
  ['🔗','DBot Bridge','Bring Deriv Bot strategies into Unfield.',null,'Coming soon'],
  ['👥','Copy Trading','Follow and copy other traders on your account.',null,'Coming soon'],
  ['📦','Bulk Trading','Place many contracts in one action with built-in risk limits.',null,'Coming soon']];
@@ -3662,7 +3652,7 @@ window.settleContract=function(c){const r=_s.apply(this,arguments);TZXSound(c&&c
    walk-forward validation, prediction log. Analysis only: it never places trades. */
 (function(){
 const VER='SGO-1.0',DEFHZ=[1,2,3,5,10,15,30],el=id=>document.getElementById(id),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
-const SG={sym:null,buf:[],pip:2,hist:0,live:0,loading:false,err:'',atr:null,ref:null,gaps:0,dups:0,running:false,lock:null,pend:[],val:{},valAt:0,rank:[],rankAt:0,rb:false,
+const SG={sym:null,buf:[],pip:2,hist:0,live:0,loading:false,err:'',atr:null,ref:null,gaps:0,dups:0,running:false,lock:null,pend:[],val:{},valAt:0,rank:[],rankAt:0,rb:false,ext:false,tried:{},
   cfg:{method:'sd',k:2,look:600,up:'',lo:'',hz:DEFHZ.slice(),sel:5,multi:false,filter:''},preds:[]};
 try{SG.preds=JSON.parse(localStorage.getItem('tzx_sg_preds')||'[]');}catch{}
 const save=()=>{try{localStorage.setItem('tzx_sg_preds',JSON.stringify(SG.preds.slice(-2000)));}catch{}};
@@ -3679,9 +3669,41 @@ function medianExit(x,L,U,sig,dt){let lo=1,hi=4*3600;const m=T=>model(x,L,U,sig,
 /* realized vol (price per sqrt second) from the last n ticks */
 function vol(buf,n){const s=buf.slice(-n-1);if(s.length<31)return null;let q=0,T=0;for(let i=1;i<s.length;i++){const d=s[i].p-s[i-1].p;q+=d*d;T+=s[i].ep-s[i-1].ep;}return T>0?{sig:Math.sqrt(q/T),dt:T/(s.length-1),n:s.length-1}:null;}
 /* ---- data engine: one history request + the shared live tick stream (no extra sockets) ---- */
+/* ---- history depth: validation needs ~20 horizons of data, so longer horizons need much more than one 5000-tick request ---- */
+const tickSec=s=>/^1HZ/.test(String(s))?1:2,
+  needTicks=(sym,h)=>Math.min(30000,Math.round(1000+20*h*60/tickSec(sym)));
+async function pullTicks(sym,target,cur){
+  let buf=cur.slice(),pip=null;
+  while(buf.length<target){
+    let m;
+    try{m=await DerivSend({ticks_history:sym,style:'ticks',count:Math.min(5000,target-buf.length+1),end:buf.length?Math.floor(buf[0].ep):'latest'});}
+    catch(e){if(buf.length)break;throw e;}
+    pip=m.pip_size||pip;
+    let a=m.history.times.map((t,i)=>({ep:t,p:+m.history.prices[i]})).filter(x=>isFinite(x.p));
+    if(buf.length)a=a.filter(x=>x.ep<buf[0].ep);
+    if(!a.length)break;
+    buf=a.concat(buf);
+  }
+  return{buf,pip};}
+/* extend the selected market's history backwards (live ticks keep arriving at the end meanwhile) */
+async function ensureDepth(){
+  const sym=SG.sym,h=SG.cfg.sel,key=sym+'|'+h,need=needTicks(sym,h);
+  if(!sym||SG.loading||SG.ext||!SG.buf.length||SG.buf.length>=need||SG.tried[key])return;
+  SG.tried[key]=1;SG.ext=true;
+  try{const older=await pullOlder(sym,SG.buf[0].ep,need-SG.buf.length);
+    if(SG.sym===sym&&older.length&&older[older.length-1].ep<SG.buf[0].ep){SG.buf=older.concat(SG.buf);SG.hist=SG.buf.length;}
+  }catch(e){}finally{SG.ext=false;}}
+async function pullOlder(sym,before,count){
+  let out=[];
+  while(out.length<count){
+    const oldest=out.length?out[0].ep:before;let m;
+    try{m=await DerivSend({ticks_history:sym,style:'ticks',count:Math.min(5000,count-out.length+1),end:Math.floor(oldest)});}catch(e){break;}
+    const a=m.history.times.map((t,i)=>({ep:t,p:+m.history.prices[i]})).filter(x=>isFinite(x.p)&&x.ep<oldest);
+    if(!a.length)break;out=a.concat(out);}
+  return out;}
 async function loadHist(sym){SG.loading=true;SG.err='';SG.buf=[];SG.sym=sym;SG.live=0;SG.gaps=0;SG.dups=0;
-  try{const m=await DerivSend({ticks_history:sym,style:'ticks',count:5000,end:'latest'});if(SG.sym!==sym)return;SG.pip=m.pip_size||2;
-    SG.buf=m.history.times.map((t,i)=>({ep:t,p:+m.history.prices[i]})).filter(x=>isFinite(x.p));SG.hist=SG.buf.length;
+  try{const r=await pullTicks(sym,Math.max(5000,needTicks(sym,SG.cfg.sel)),[]);if(SG.sym!==sym)return;SG.pip=r.pip||2;
+    SG.buf=r.buf;SG.hist=SG.buf.length;
     const c=await DerivSend({ticks_history:sym,style:'candles',granularity:60,count:60,end:'latest'}).catch(()=>null);
     if(c&&c.candles&&c.candles.length>15){const cs=c.candles,tr=cs.map((x,i)=>i?Math.max(+x.high-+x.low,Math.abs(+x.high-+cs[i-1].close),Math.abs(+x.low-+cs[i-1].close)):+x.high-+x.low);SG.atr=tr.slice(-14).reduce((a,b)=>a+b,0)/14;}else SG.atr=null;
   }catch(e){SG.err=e.message;}finally{SG.loading=false;}}
@@ -3689,10 +3711,11 @@ function poll(){
   if(!Auth.ready()){return;}
   if(state.currentPage==='sgo')sgForceCont();
   if(state.market!==SG.sym&&!SG.loading){loadHist(state.market);return;}
+  ensureDepth();
   const t0=state.ticks[0];if(!t0||t0===SG.ref||SG.loading||!SG.buf.length)return;SG.ref=t0;
   const ep=t0.t/1000,last=SG.buf[SG.buf.length-1];if(!isFinite(t0.p))return;
   if(ep<=last.ep||(t0.p===last.p&&ep-last.ep<.3)){SG.dups++;return;}
-  if(ep-last.ep>15)SG.gaps++;SG.buf.push({ep,p:t0.p});SG.live++;if(SG.buf.length>6000)SG.buf.shift();
+  if(ep-last.ep>15)SG.gaps++;SG.buf.push({ep,p:t0.p});SG.live++;if(SG.buf.length>32000)SG.buf.shift();
   if(SG.lock)track(t0.p,ep);}
 /* ---- range engine ---- */
 function makeRange(buf){const c=SG.cfg,n=buf.length,p=buf[n-1].p,sl=buf.slice(-c.look).map(x=>x.p),k=+c.k||2;let U,L,note='';
@@ -3704,6 +3727,15 @@ function makeRange(buf){const c=SG.cfg,n=buf.length,p=buf[n-1].p,sl=buf.slice(-c
   else if(c.method==='atr'){if(!SG.atr)return{err:'ATR needs 1-minute candles, which did not load for this market.'};U=p+k*SG.atr;L=p-k*SG.atr;note='Price ± '+k+' x ATR(14, 1m)';}
   else{let m=sl[0],v=0;for(const x of sl){const d=x-m;m+=.03*d;v=.97*v+.03*d*d;}U=m+k*Math.sqrt(v);L=m-k*Math.sqrt(v);note='Adaptive EWMA band (recalculated until you lock it)';}
   if(!(isFinite(U)&&isFinite(L)&&U>L))return{err:'Invalid range.'};if(!(p>L&&p<U))return{err:'Price is outside this range; no stay-in estimate is possible.',U,L};return{U,L,note};}
+/* ---- consolidation detector: is the market ranging (compressed volatility, tight range, little net drift)? ---- */
+function cScore(buf,i,cs){
+  const L=300,sd=a=>Math.sqrt((cs[i]-cs[i-a])/a),s300=sd(300),s100=sd(100),s1000=sd(1000);
+  if(!(i>=1000&&s300>0&&s1000>0))return null;
+  let mx=-Infinity,mn=Infinity;for(let k=i-L;k<=i;k++){const q=buf[k].p;if(q>mx)mx=q;if(q<mn)mn=q;}
+  const sc=s300*Math.sqrt(L),volRatio=s100/s1000,rangeNorm=(mx-mn)/sc,dispZ=Math.abs(buf[i].p-buf[i-L].p)/sc,
+    score=(clamp((1.2-volRatio)/.6)+clamp((1.6-rangeNorm)/.8)+clamp((1.2-dispZ)/1))/3*100;
+  return{score,volRatio,rangeNorm,dispZ,state:score>=60?'CONSOLIDATING':score<=35?'EXPANDING / TRENDING':'NEUTRAL'};}
+function cLive(buf){const n=buf.length;if(n<1001)return null;const t=buf.slice(-1001),cs=[0];for(let i=1;i<t.length;i++){const d=t[i].p-t[i-1].p;cs.push(cs[i-1]+d*d);}return cScore(t,1000,cs);}
 /* ---- walk-forward validation (same boundary geometry at every historical origin) ---- */
 function validate(buf,hMin,du,dl){
   const n=buf.length,H=hMin*60;if(n<800)return{status:'UNVALIDATED',why:'Need at least 800 ticks ('+n+' available)'};
@@ -3712,14 +3744,16 @@ function validate(buf,hMin,du,dl){
   for(let i=1000;i<n-1;i+=Math.max(5,Math.round(H/6/((buf[n-1].ep-buf[0].ep)/n)))){
     let e=i;while(e<n-1&&buf[e].ep<buf[i].ep+H)e++;if(buf[e].ep<buf[i].ep+H*.98)break;
     const x=buf[i].p,U=x+du,L=x-dl;let stay=1;for(let q=i+1;q<=e;q++){if(buf[q].p>U||buf[q].p<L){stay=0;break;}}
-    O.push({i,e,x,U,L,stay,ps:W.map(w=>{const dT=ct[i]-ct[i-w],sg=Math.sqrt((cs[i]-cs[i-w])/dT),m=model(x,L,U,sg,H,dT/w);return m?m.stay:null;})});}
+    O.push({i,e,x,U,L,stay,c:cScore(buf,i,cs),ps:W.map(w=>{const dT=ct[i]-ct[i-w],sg=Math.sqrt((cs[i]-cs[i-w])/dT),m=model(x,L,U,sg,H,dT/w);return m?m.stay:null;})});}
   if(O.length<20)return{status:'UNVALIDATED',why:'Only '+O.length+' historical test origins for this horizon'};
   const half=O.length>>1,tr=O.slice(0,half),te=O.slice(half),br=(a,k)=>a.reduce((s,o)=>s+(o.ps[k]==null?1:(o.ps[k]-o.stay)**2),0)/a.length;
   const bi=[0,1,2].sort((a,b)=>br(tr,a)-br(tr,b))[0],base=tr.reduce((s,o)=>s+o.stay,0)/tr.length;
   const brier=br(te,bi),bb=te.reduce((s,o)=>s+(base-o.stay)**2,0)/te.length,ll=te.reduce((s,o)=>{const p=clamp(o.ps[bi]??.5,.001,.999);return s-(o.stay?Math.log(p):Math.log(1-p));},0)/te.length;
   const span=buf[te[te.length-1].e].ep-buf[te[0].i].ep,neff=Math.floor(span/H),cal=[0,1,2,3,4].map(b=>{const g=te.filter(o=>o.ps[bi]!=null&&Math.min(4,Math.floor(o.ps[bi]*5))===b);return{n:g.length,p:g.length?g.reduce((s,o)=>s+o.ps[bi],0)/g.length:null,f:g.length?g.reduce((s,o)=>s+o.stay,0)/g.length:null};});
+  const tc=te.filter(o=>o.c&&o.c.score>=60),tn=te.filter(o=>o.c&&o.c.score<60),avg=a=>a.length?a.reduce((q,o)=>q+o.stay,0)/a.length:null,
+    cons={nc:tc.length,sc:avg(tc),nn:tn.length,sn:avg(tn)};
   const ok=neff>=8&&brier<bb*.98;
-  return{status:ok?'VALIDATED':(neff<8?'UNVALIDATED':'NOT BETTER THAN BASELINE'),why:neff<8?'Only about '+neff+' independent test windows':'',win:W[bi],brier,baseline:bb,logloss:ll,neff,ntest:te.length,cal,baseRate:base};}
+  return{status:ok?'VALIDATED':(neff<8?'UNVALIDATED':'NOT BETTER THAN BASELINE'),why:neff<8?'Only about '+neff+' independent test windows':'',win:W[bi],cons,brier,baseline:bb,logloss:ll,neff,ntest:te.length,cal,baseRate:base};}
 /* ---- analysis for one horizon set ---- */
 function analyse(buf,R,hz){
   const n=buf.length,p=buf[n-1].p,v=vol(buf,Math.min(300,n-1)),out={rows:[]};if(!v)return null;out.v=v;
@@ -3732,7 +3766,7 @@ function analyse(buf,R,hz){
 function startRun(){const R=makeRange(SG.buf);if(!R||R.err)return showToast((R&&R.err)||'Not enough data','warn');
   const p=SG.buf[SG.buf.length-1].p,A=analyse(SG.buf,R,SG.cfg.hz);if(!A)return showToast('Not enough data to analyse','warn');
   SG.lock={U:R.U,L:R.L,p0:p,t0:Date.now()/1000,note:R.note};SG.running=true;SG.pend=[];
-  A.rows.forEach(r=>{if(!r.m)return;const rec={id:Date.now()+'-'+r.h,market:SG.sym,ts:SG.lock.t0,U:R.U,L:R.L,p0:p,h:r.h,pStay:r.m.stay,pOut:r.m.out,pU:r.m.pu,pL:r.m.pl,ver:VER,win:SG.buf.length,val:r.val.status,outcome:null};SG.preds.push(rec);SG.pend.push(rec);});save();paint();}
+  A.rows.forEach(r=>{if(!r.m)return;const rec={id:Date.now()+'-'+r.h,market:SG.sym,ts:SG.lock.t0,U:R.U,L:R.L,p0:p,h:r.h,pStay:r.m.stay,pOut:r.m.out,pU:r.m.pu,pL:r.m.pl,ver:VER,win:SG.buf.length,val:r.val.status,cons:(()=>{const c=cLive(SG.buf);return c?+c.score.toFixed(1):null;})(),outcome:null};SG.preds.push(rec);SG.pend.push(rec);});save();paint();}
 function stopRun(){SG.pend.forEach(r=>{if(r.outcome===null){r.outcome='cancelled';}});SG.running=false;SG.lock=null;SG.pend=[];save();paint();}
 function track(p,ep){const k=SG.lock;if(!k)return;
   SG.pend.forEach(r=>{if(r.outcome!==null)return;if(p>k.U||p<k.L){r.outcome='exit';r.side=p>k.U?'upper':'lower';r.exitT=ep-k.t0;}
@@ -3754,20 +3788,23 @@ function sgMarketSelect(){sgForceCont();const l=(state.markets||[]).filter(isCon
 /* ---- multi-market ranking (one-shot history per symbol, no subscriptions) ---- */
 async function rankAll(){if(SG.rb||!Auth.ready())return;SG.rb=true;
   try{let l=(state.activeSymbols||[]).map(a=>a.underlying_symbol||a.symbol).filter(isCont);if(!l.length)l=state.markets.filter(isCont);const q=[...new Set(l)],res=[],h=SG.cfg.sel;
-    const w=async()=>{while(q.length){const s=q.shift();try{const m=await DerivSend({ticks_history:s,style:'ticks',count:2500,end:'latest'}),b=m.history.times.map((t,i)=>({ep:t,p:+m.history.prices[i]})),p=b[b.length-1].p,v=vol(b,300);if(!v)continue;
+    const w=async()=>{while(q.length){const s=q.shift();try{const r0=await pullTicks(s,Math.max(2500,needTicks(s,h)),[]),b=r0.buf,p=b[b.length-1].p,v=vol(b,300);if(!v)continue;
       const f=SG.cfg.method==='user'?'sd':SG.cfg.method,sl=b.slice(-SG.cfg.look).map(x=>x.p),mean=sl.reduce((a,c)=>a+c,0)/sl.length,sd=Math.sqrt(sl.reduce((a,c)=>a+(c-mean)**2,0)/sl.length),k=+SG.cfg.k||2;
       let U,L;if(f==='hl'){U=Math.max(...sl);L=Math.min(...sl);}else if(f==='vol'||f==='atr'){U=p+k*v.sig*60**.5;L=p-k*v.sig*60**.5;}else{U=mean+k*sd;L=mean-k*sd;}
-      const r=model(p,L,U,v.sig,h*60,v.dt);if(!r)continue;const val=validate(b,h,U-p,p-L);res.push({s,p,w:U-L,sig:v.sig,r,val,age:Date.now()/1000-b[b.length-1].ep});}catch(e){}}};
+      const r=model(p,L,U,v.sig,h*60,v.dt);if(!r)continue;const val=validate(b,h,U-p,p-L);res.push({s,p,w:U-L,sig:v.sig,r,val,c:cLive(b),age:Date.now()/1000-b[b.length-1].ep});}catch(e){}}};
     await Promise.all([w(),w(),w()]);SG.rank=res;SG.rankAt=Date.now();}finally{SG.rb=false;}}
 /* ---- UI ---- */
 const f=(x,d=null)=>x==null||!isFinite(x)?'—':x.toFixed(d==null?SG.pip:d),pc=x=>x==null?'—':(x*100).toFixed(1)+'%',bad='text-amber-400';
 function statusNow(A,R,row){
   if(!Auth.ready())return['CONNECTING',''];if(SG.err)return['ERROR',SG.err];if(SG.loading||SG.buf.length<800)return['COLLECTING DATA',SG.buf.length+' / 800 ticks'];
+  if(SG.ext)return['COLLECTING DATA','Loading extra history for the '+SG.cfg.sel+'-min horizon…'];
   const last=SG.buf[SG.buf.length-1];if(Date.now()/1000-last.ep>15)return['DATA STALE','No tick for '+(Date.now()/1000-last.ep).toFixed(0)+'s'];
   if(!R||R.err)return['INSUFFICIENT DATA',R&&R.err||''];if(!A||!row||!row.m)return['INSUFFICIENT DATA','Volatility could not be estimated'];
   if(row.val.status!=='VALIDATED')return['MODEL UNVALIDATED',row.val.status+(row.val.why?': '+row.val.why:'')];
   const gap=Math.abs(row.m.stay-row.m.out),half=Math.max(Math.abs(row.hi.stay-row.m.stay),Math.abs(row.lo.stay-row.m.stay))*2;
-  if(gap<half)return['NO CLEAR DIFFERENCE','Difference is inside the volatility-uncertainty band'];return[row.m.stay>row.m.out?'STAYS IN FAVORED':'GOES OUT FAVORED',''];}
+  if(gap<half)return['NO CLEAR DIFFERENCE','Difference is inside the volatility-uncertainty band'];const fav=row.m.stay>row.m.out;
+  if(fav){const C=cLive(SG.buf);if(C&&C.score<60)return['NOT CONSOLIDATING','Model leans stay-in, but the market is '+C.state.toLowerCase()+' (score '+C.score.toFixed(0)+'/100, needs 60+), so stay-in is not confirmed'];}
+  return[fav?'STAYS IN FAVORED':'GOES OUT FAVORED',''];}
 function chart(R){const b=SG.buf.slice(-300);if(b.length<5)return'';const U=SG.lock?SG.lock.U:R&&R.U,L=SG.lock?SG.lock.L:R&&R.L,ps=b.map(x=>x.p);
   let mn=Math.min(...ps,L??Infinity),mx=Math.max(...ps,U??-Infinity);const pad=(mx-mn)*.06||1;mn-=pad;mx+=pad;const X=i=>i/(b.length-1)*600,Y=v=>150-(v-mn)/(mx-mn)*146;
   let s='<svg viewBox="0 0 600 150" class="w-full h-48">';if(U!=null)s+='<rect x="0" y="'+Y(U)+'" width="600" height="'+(Y(L)-Y(U))+'" fill="rgba(56,189,248,.10)"/><line x1="0" x2="600" y1="'+Y(U)+'" y2="'+Y(U)+'" stroke="#38bdf8" stroke-dasharray="4"/><line x1="0" x2="600" y1="'+Y(L)+'" y2="'+Y(L)+'" stroke="#38bdf8" stroke-dasharray="4"/>';
@@ -3778,8 +3815,15 @@ function chart(R){const b=SG.buf.slice(-300);if(b.length<5)return'';const U=SG.l
 function paint(){const root=el('sgo-body');if(!root||state.currentPage!=='sgo')return;
   const buf=SG.buf,have=buf.length>5,R=have?(SG.lock?{U:SG.lock.U,L:SG.lock.L,note:SG.lock.note+' (FIXED)'}:makeRange(buf)):null,A=have&&R&&!R.err?analyse(buf,R,SG.cfg.hz):null,
     row=A&&A.rows.find(r=>r.h===SG.cfg.sel)||(A&&A.rows[0]),[st,msg]=statusNow(A,R,row),p=have?buf[buf.length-1].p:null,exp=row&&row.val.status!=='VALIDATED';
-  const stc={'STAYS IN FAVORED':'bg-emerald-500/20 text-emerald-300','GOES OUT FAVORED':'bg-rose-500/20 text-rose-300','NO CLEAR DIFFERENCE':'bg-slate-500/20 text-slate-300','MODEL UNVALIDATED':'bg-amber-500/20 text-amber-300','ERROR':'bg-red-500/20 text-red-300','DATA STALE':'bg-red-500/20 text-red-300'}[st]||'bg-sky-500/20 text-sky-300';
+  const stc={'STAYS IN FAVORED':'bg-emerald-500/20 text-emerald-300','GOES OUT FAVORED':'bg-rose-500/20 text-rose-300','NO CLEAR DIFFERENCE':'bg-slate-500/20 text-slate-300','MODEL UNVALIDATED':'bg-amber-500/20 text-amber-300','NOT CONSOLIDATING':'bg-amber-500/20 text-amber-300','ERROR':'bg-red-500/20 text-red-300','DATA STALE':'bg-red-500/20 text-red-300'}[st]||'bg-sky-500/20 text-sky-300';
   const tick=have?(()=>{const s=buf.slice(-101);return s.length>2?(s.length-1)/(s[s.length-1].ep-s[0].ep||1):0;})():0,rg=R&&!R.err?R:null;
+  const C=have?cLive(buf):null,vc=row&&row.val&&row.val.cons,ccol=!C?'':C.score>=60?'text-emerald-300':C.score<=35?'text-rose-300':'text-amber-300';
+  const cb=C?`<div class="grid md:grid-cols-4 gap-3 text-xs">
+    <div class="rounded-xl border border-tzx-border p-3"><div class="text-[11px] text-tzx-muted">MARKET STATE</div><div class="text-lg font-mono ${ccol}">${C.state}</div><div class="text-[10px] text-tzx-muted">score ${C.score.toFixed(0)}/100 · Stay In is only confirmed at 60+</div></div>
+    <div class="rounded-xl border border-tzx-border p-3"><div class="text-[11px] text-tzx-muted">VOLATILITY (100 vs 1000 ticks)</div><div class="text-lg font-mono">${C.volRatio.toFixed(2)}×</div><div class="text-[10px] text-tzx-muted">below 1 = compressing</div></div>
+    <div class="rounded-xl border border-tzx-border p-3"><div class="text-[11px] text-tzx-muted">RANGE vs RANDOM WALK (300 ticks)</div><div class="text-lg font-mono">${C.rangeNorm.toFixed(2)}×</div><div class="text-[10px] text-tzx-muted">below ~1.2 = tight range</div></div>
+    <div class="rounded-xl border border-tzx-border p-3"><div class="text-[11px] text-tzx-muted">NET DRIFT (300 ticks)</div><div class="text-lg font-mono">${C.dispZ.toFixed(2)}σ</div><div class="text-[10px] text-tzx-muted">below ~0.5 = going nowhere</div></div>
+  </div>`+(vc&&(vc.nc||vc.nn)?`<div class="text-[11px] text-tzx-muted mt-2">Historical test on this market and range at ${row.h} min: stayed in ${vc.sc==null?'—':pc(vc.sc)} of the time when consolidating (${vc.nc} windows) vs ${vc.sn==null?'—':pc(vc.sn)} when not (${vc.nn} windows).</div>`:'')+`<div class="text-[10px] text-tzx-muted">Consolidation score = average of three tests (volatility compression, range tightness, low net drift). A past range does not guarantee a future one.</div>`:'<div class="text-xs text-tzx-muted">Needs at least 1,001 ticks.</div>';
   const rb=A&&A.rows.length&&row?`<div class="grid md:grid-cols-3 gap-3">
     <div class="rounded-xl border border-tzx-border p-3"><div class="text-[11px] text-tzx-muted">STAYS IN (no boundary crossed for ${row.h} min)</div><div class="text-2xl font-mono">${pc(row.m&&row.m.stay)}</div><div class="text-[10px] text-tzx-muted">volatility-uncertainty interval ${pc(row.hi&&row.hi.stay)} to ${pc(row.lo&&row.lo.stay)}</div></div>
     <div class="rounded-xl border border-tzx-border p-3"><div class="text-[11px] text-tzx-muted">GOES OUT (crosses either boundary within ${row.h} min)</div><div class="text-2xl font-mono">${pc(row.m&&row.m.out)}</div><div class="text-[10px] text-tzx-muted">upper ${pc(row.m&&row.m.pu)} · lower ${pc(row.m&&row.m.pl)} · interval ${pc(row.lo&&row.lo.out)} to ${pc(row.hi&&row.hi.out)}</div></div>
@@ -3789,16 +3833,16 @@ function paint(){const root=el('sgo-body');if(!root||state.currentPage!=='sgo')r
   const P=perf(),cal=P.cal.map((c,i)=>'<span class="mr-3">'+(i*20)+'–'+(i*20+20)+'%: '+(c.n?'pred '+pc(c.p)+' / actual '+pc(c.f)+' (n='+c.n+')':'no data')+'</span>').join('');
   const prow=([k,g])=>'<tr class="border-t border-tzx-border"><td class="p-1">'+k+'</td><td>'+g.n+'</td><td>'+pc(g.acc)+'</td><td>'+f(g.brier,3)+'</td></tr>';
   const v=A&&A.v,vw=have?[100,300,1000].map(n=>{const x=vol(buf,n);return x?n+': '+x.sig.toExponential(2):n+': —';}).join(' · '):'—';
-  const rk=SG.cfg.multi?(()=>{const flt=SG.cfg.filter.toLowerCase(),rr=SG.rank.filter(x=>isCont(x.s)&&x.s.toLowerCase().includes(flt)).sort((a,b)=>((b.val.status==='VALIDATED')-(a.val.status==='VALIDATED'))||((b.val.baseline-b.val.brier||-9)-(a.val.baseline-a.val.brier||-9)));
-    return '<div class="text-xs text-tzx-muted mb-2">Horizon '+SG.cfg.sel+' min · ranked by validation first, then validation skill, never by largest probability. '+(SG.rb?'Updating…':SG.rankAt?'Updated '+new Date(SG.rankAt).toLocaleTimeString():'')+'</div>'+(rr.length&&!rr.some(x=>x.val.status==='VALIDATED')?'<div class="text-xs text-amber-400 mb-2">No market has a validated model right now, so no pick is recommended.</div>':'')+
-    '<div class="overflow-x-auto"><table class="w-full text-xs"><thead class="text-tzx-muted text-left"><tr><th class="p-1">Market</th><th>Price</th><th>Range width</th><th>Vol/√s</th><th>Stay In</th><th>Go Out</th><th>Upper</th><th>Lower</th><th>Validation</th><th>Age</th></tr></thead><tbody>'+rr.map(x=>'<tr class="border-t border-tzx-border"><td class="p-1 font-mono">'+x.s+'</td><td>'+x.p+'</td><td>'+x.w.toFixed(3)+'</td><td>'+x.sig.toExponential(1)+'</td><td>'+pc(x.r.stay)+'</td><td>'+pc(x.r.out)+'</td><td>'+pc(x.r.pu)+'</td><td>'+pc(x.r.pl)+'</td><td class="'+(x.val.status==='VALIDATED'?'text-emerald-400':bad)+'">'+x.val.status+'</td><td>'+x.age.toFixed(0)+'s</td></tr>').join('')+'</tbody></table></div>';})():'';
+  const rk=SG.cfg.multi?(()=>{const flt=SG.cfg.filter.toLowerCase(),rr=SG.rank.filter(x=>isCont(x.s)&&x.s.toLowerCase().includes(flt)).sort((a,b)=>((b.val.status==='VALIDATED')-(a.val.status==='VALIDATED'))||(((b.c&&b.c.score>=60)?1:0)-((a.c&&a.c.score>=60)?1:0))||((b.val.baseline-b.val.brier||-9)-(a.val.baseline-a.val.brier||-9)));
+    return '<div class="text-xs text-tzx-muted mb-2">Horizon '+SG.cfg.sel+' min · ranked by validation first, then consolidating markets, then validation skill, never by largest probability. '+(SG.rb?'Updating…':SG.rankAt?'Updated '+new Date(SG.rankAt).toLocaleTimeString():'')+'</div>'+(rr.length&&!rr.some(x=>x.val.status==='VALIDATED')?'<div class="text-xs text-amber-400 mb-2">No market has a validated model right now, so no pick is recommended.</div>':'')+
+    '<div class="overflow-x-auto"><table class="w-full text-xs"><thead class="text-tzx-muted text-left"><tr><th class="p-1">Market</th><th>Price</th><th>Range width</th><th>Vol/√s</th><th>Stay In</th><th>Go Out</th><th>Upper</th><th>Lower</th><th>Validation</th><th>Consolidation</th><th>Age</th></tr></thead><tbody>'+rr.map(x=>'<tr class="border-t border-tzx-border"><td class="p-1 font-mono">'+x.s+'</td><td>'+x.p+'</td><td>'+x.w.toFixed(3)+'</td><td>'+x.sig.toExponential(1)+'</td><td>'+pc(x.r.stay)+'</td><td>'+pc(x.r.out)+'</td><td>'+pc(x.r.pu)+'</td><td>'+pc(x.r.pl)+'</td><td class="'+(x.val.status==='VALIDATED'?'text-emerald-400':bad)+'">'+x.val.status+'</td><td class="'+(x.c&&x.c.score>=60?'text-emerald-400':bad)+'">'+(x.c?x.c.state+' '+x.c.score.toFixed(0):'—')+'</td><td>'+x.age.toFixed(0)+'s</td></tr>').join('')+'</tbody></table></div>';})():'';
   root.innerHTML=
    `<div class="flex flex-wrap items-center gap-2 mb-3"><span class="px-2 py-1 rounded text-xs ${stc}">${st}</span><span class="text-xs text-tzx-muted">${msg}</span><span class="text-xs ml-auto">API <span class="${Auth.ready()?'text-emerald-400':'text-red-400'}">● ${Auth.ready()?'Live (real Deriv data)':'Offline'}</span></span></div>`+
    card('Live market & range',`<div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono"><div>Market ${SG.sym||'—'}</div><div>Price ${f(p)}</div><div>Tick speed ${tick.toFixed(2)}/s</div><div>Updated ${have?new Date(buf[buf.length-1].ep*1000).toLocaleTimeString():'—'}</div>
      <div>Upper ${rg?f(rg.U):'—'}</div><div>Lower ${rg?f(rg.L):'—'}</div><div>Width ${rg?f(rg.U-rg.L):'—'}</div><div>Position ${rg&&p!=null?((p-rg.L)/(rg.U-rg.L)*100).toFixed(0)+'%':'—'}</div>
      <div>To upper ${rg&&p!=null?f(rg.U-p):'—'}</div><div>To lower ${rg&&p!=null?f(p-rg.L):'—'}</div><div>σ(300) ${v?v.sig.toExponential(2):'—'}/√s</div><div>Range age ${SG.lock?((Date.now()/1000-SG.lock.t0)/60).toFixed(1)+' min':'—'}</div></div>
      <div class="text-[11px] mt-2 ${SG.lock?'text-amber-400':'text-tzx-muted'}">${SG.lock?'Range is FIXED for this analysis: '+SG.lock.note:rg?'Range is LIVE: recalculated every refresh ('+rg.note+'). It freezes when you press Start Analysis.':(R&&R.err)||''}</div><div class="text-[10px] text-tzx-muted">Volatility windows (ticks): ${vw}</div>`)+
-   '<div class="mt-3">'+card('Analysis result · '+SG.cfg.sel+' min horizon',rb)+'</div><div class="mt-3">'+card('Chart',chart(rg))+'</div><div class="mt-3">'+card('Multi-horizon results',tb||'<div class="text-xs text-tzx-muted">Waiting for data…</div>')+'</div>'+
+   '<div class="mt-3">'+card('Analysis result · '+SG.cfg.sel+' min horizon',rb)+'</div><div class="mt-3">'+card('Market condition · consolidation',cb)+'</div><div class="mt-3">'+card('Chart',chart(rg))+'</div><div class="mt-3">'+card('Multi-horizon results',tb||'<div class="text-xs text-tzx-muted">Waiting for data…</div>')+'</div>'+
    '<div class="mt-3">'+card('Data quality',`<div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono"><div>History ticks ${SG.hist}</div><div>Live ticks ${SG.live}</div><div>Missing-data gaps ${SG.gaps}</div><div>Duplicates dropped ${SG.dups}</div><div>Window ${have?((buf[buf.length-1].ep-buf[0].ep)/60).toFixed(0)+' min':'—'}</div><div>Validation windows ~${row?row.val.neff??'—':'—'}</div><div>Vol sample ${v?v.n:'—'}</div><div>Stream ${Auth.ready()?'connected':'down'}</div></div><div class="text-[10px] text-tzx-muted mt-2">Uncertainty intervals reflect volatility-estimate error only, not model error. Calibration of the live prediction log (predicted vs actual stay-in): ${cal}</div>`)+'</div>'+
    (rk?'<div class="mt-3">'+card('Market ranking',rk)+'</div>':'')+
    '<div class="mt-3">'+card('Prediction log & performance ('+VER+')',`<div class="text-xs mb-2">Recorded ${P.total} · pending ${P.pending} · scored ${P.all.n} · stay-in accuracy ${pc(P.all.acc)} · Brier ${f(P.all.brier,3)} · log loss ${f(P.ll,3)} · upper/lower side accuracy ${pc(P.ua)}</div>${P.all.n<30?'<div class="text-xs text-amber-400 mb-2">Fewer than 30 scored predictions: performance is not statistically meaningful yet.</div>':''}
