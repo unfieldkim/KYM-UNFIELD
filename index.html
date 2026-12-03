@@ -641,11 +641,11 @@ function getMDMomentum(sampleSize) {
 
 // ===================== D-CIRCLES (Deriv-style clickable digit circles) =====================
 function dcStats(mode) {
-  const size = mode === 'ou' ? (state.ou.sampleSize || 120) : mode === 'md' ? (state.md.sampleSize || 60) : (state.eo.sampleSize || 60);
+  const size = (state[mode] && state[mode].sampleSize) || 60; // same window as the momentum bars on that page
   const n = Math.min(size, state.digits.length);
   const counts = Array(10).fill(0);
-  state.digits.slice(0, n).forEach(d => { counts[d]++; });
-  return { n, pcts: counts.map(c => n ? (c / n) * 100 : 0) };
+  for (let i = 0; i < n; i++) counts[state.digits[i]]++;
+  return { n, size, pcts: counts.map(c => n ? (c / n) * 100 : 0) };
 }
 function dcSelected(mode, d) {
   if (mode === 'md') return d === state.md.digit;
@@ -673,10 +673,11 @@ function dcWidget(mode) {
   const hint = mode === 'md' ? 'Tap a circle to switch the target digit' : mode === 'ou' ? 'Tap a circle to switch the barrier digit' : 'Tap a circle to pick Even / Odd for the bot';
   return `<div class="glass rounded-xl border border-tzx-border p-3">
     <div class="flex items-center justify-between mb-2 flex-wrap gap-1">
-      <div class="text-xs font-semibold text-tzx-green tracking-wide">D-CIRCLES · LIVE</div>
+      <div class="text-xs font-semibold text-tzx-green tracking-wide">D-CIRCLES · LIVE <span class="text-tzx-muted font-normal">· last ${dcStats(mode).n} of ${dcStats(mode).size} ticks</span></div>
       <div class="text-[10px] text-tzx-muted"><span class="text-tzx-green">● highest</span> &nbsp;<span class="text-tzx-red">● lowest</span> &nbsp;<span class="text-tzx-red">▼ current</span> · ${hint}</div>
     </div>
     <div class="dc-grid" data-dc="${mode}">${dcBuild(mode)}</div>
+    <div class="flex items-center gap-1 mt-2 flex-wrap"><span class="text-[10px] text-tzx-muted mr-1">Ticks (also sets the momentum bars):</span>${[30, 50, 60, 120, 1000].map(n => `<button type="button" onclick="state.${mode}.sampleSize=${n};renderPage()" class="px-2 py-0.5 rounded text-[10px] font-mono ${state[mode].sampleSize === n ? 'bg-tzx-green text-black' : 'text-tzx-muted hover:text-tzx-text hover:bg-white/5'}">${n}</button>`).join('')}</div>
   </div>`;
 }
 function dcPick(mode, d) {
@@ -1632,7 +1633,7 @@ function renderOU(el) {
           ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
         </select>
         <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5">
-          ${[30,60,120,1000].map(n => `
+          ${[30,50,60,120,1000].map(n => `
             <button onclick="state.ou.sampleSize=${n};renderPage()"
               class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all
               ${ou.sampleSize===n ? 'bg-tzx-green text-black' : 'text-tzx-muted hover:text-tzx-text hover:bg-white/5'}">${n}</button>
@@ -1889,7 +1890,7 @@ function renderMD(el) {
           ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
         </select>
         <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5">
-          ${[30,60,120,1000].map(n => `
+          ${[30,50,60,120,1000].map(n => `
             <button onclick="state.md.sampleSize=${n};renderPage()"
               class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all
               ${md.sampleSize===n ? 'bg-tzx-green text-black' : 'text-tzx-muted hover:text-tzx-text hover:bg-white/5'}">${n}</button>
@@ -2144,7 +2145,7 @@ function renderRF(el) {
           ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
         </select>
         <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5">
-          ${[30,60,120,1000].map(n => `
+          ${[30,50,60,120,1000].map(n => `
             <button onclick="state.rf.sampleSize=${n};renderPage()"
               class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all
               ${rf.sampleSize===n ? 'bg-tzx-green text-black' : 'text-tzx-muted hover:text-tzx-text hover:bg-white/5'}">${n}</button>
@@ -3363,13 +3364,14 @@ function send(o,ms){return new Promise((res,rej)=>{
   console.debug('[WS→]',JSON.stringify(o).slice(0,200));
   S.ws.send(JSON.stringify({...o,req_id:id}));});}
 function pushTick(q,pip){
-  const d=Number(q.toFixed(pip).slice(-1));state.price=q;state.lastDigit=d;
-  state.digits.unshift(d);if(state.digits.length>200)state.digits.pop();
+  if(pip!=null)state.pip=pip;
+  const d=Number(Number(q).toFixed(pip??state.pip??2).slice(-1));state.price=q;state.lastDigit=d;
+  state.digits.unshift(d);if(state.digits.length>5000)state.digits.pop();
   state.ticks.unshift({t:Date.now(),p:q,d});if(state.ticks.length>300)state.ticks.pop();scheduleLive();}
 function handle(m){
   if(m.msg_type==='tick'&&m.tick.symbol===state.market)pushTick(m.tick.quote,m.tick.pip_size);
-  else if(m.msg_type==='history'&&m.echo_req?.ticks_history===state.market){
-    const pr=m.history.prices,pip=m.pip_size||2;state.digits=[];state.ticks=[];
+  else if(m.msg_type==='history'&&m.echo_req?.ticks_history===state.market&&m.echo_req.subscribe){ /* only the live-subscription history feeds the digit buffer; analyzer/scanner history pulls must not overwrite it */
+    const pr=m.history.prices,pip=m.pip_size??state.pip??2;state.pip=pip;state.digits=[];state.ticks=[];
     pr.forEach((p,i)=>{const d=Number(Number(p).toFixed(pip).slice(-1));state.digits.unshift(d);state.ticks.unshift({t:m.history.times[i]*1000,p:+p,d});});
     state.price=+pr[pr.length-1];state.lastDigit=state.digits[0];updateLiveUI();}
   else if(m.msg_type==='balance'&&m.balance){state.balance=Number(m.balance.balance);state.equity=state.balance;state.currency=m.balance.currency;updateLiveUI();}
@@ -3392,7 +3394,7 @@ async function subscribeTicks(){
   const sym=state.market;
   if(S.tickSub){send({forget:S.tickSub}).catch(()=>{});S.tickSub=null;}
   state.digits=[];state.ticks=[];
-  const m=await send({ticks_history:sym,adjust_start_time:1,count:200,end:'latest',style:'ticks',subscribe:1});
+  const m=await send({ticks_history:sym,adjust_start_time:1,count:5000,end:'latest',style:'ticks',subscribe:1});
   S.tickSub=m.subscription?.id||null;
   if(sym!==state.market)subscribeTicks();
 }
