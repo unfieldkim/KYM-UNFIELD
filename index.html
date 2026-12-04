@@ -956,7 +956,6 @@ function placeTrade(type, direction, stake, extra = {}) {
       duration: extra.duration || 1, ...extra
     };
     state.openContracts.push(contract);
-    showToast(`Contract ${id} opened: ${type} ${direction}`, 'success');
     // Simulate settlement after duration ticks
     const ticksNeeded = (extra.duration || 1) * 2;
     let count = 0;
@@ -1057,7 +1056,6 @@ function settleContract(c) {
     status: 'closed', closedAt: new Date().toISOString()
   };
   state.trades.unshift(trade);
-  showToast(`${trade.id} ${won ? 'WON' : 'LOST'} $${fmt(Math.abs(profit))}`, won ? 'success' : 'error');
   if (Math.abs(state.risk.dailyPnL) >= state.settings.maxDailyLoss && state.risk.dailyPnL < 0) {
     state.risk.locked = true;
     showToast('Daily loss limit reached. Trading locked.', 'error');
@@ -2843,6 +2841,34 @@ function renderRisk(el) {
           <div class="flex justify-between"><span class="text-tzx-muted">Trading Lock</span><span class="${state.risk.locked?'text-tzx-red':'text-tzx-green'}">${state.risk.locked?'LOCKED':'Active'}</span></div>
           <button class="mt-4 w-full py-2 rounded-lg border border-tzx-red text-tzx-red text-sm hover:bg-red-500/10" onclick="state.risk.locked=true;showToast('Emergency stop activated','error');renderPage()">Emergency Stop</button>
           ${state.risk.locked ? `<button class="mt-2 w-full py-2 rounded-lg btn-green text-sm" onclick="state.risk.locked=false;showToast('Trading unlocked','success');renderPage()">Unlock Trading</button>` : ''}
+          <div class="mt-4 rounded-lg border border-tzx-border bg-tzx-panel/40 p-3">
+            <div class="text-xs font-semibold text-tzx-green mb-1">EVEN Strategy &amp; Entry</div>
+            <p class="text-[11px] text-tzx-muted leading-relaxed">When trading even digits, look for a market where the red bar and the green bar are both on even digits on the 1000 tick chart. If you find a suitable market, change the ticks to 30 ticks and wait for the green bar to be on an even digit. The bar momentum must be above 60% for even.</p>
+            <div class="mt-2 text-[11px]"><span class="font-semibold text-tzx-text">ENTRY POINT:</span> <span class="text-tzx-muted">Wait for the moving cursor to hit the green bar, then click Start the bot.</span></div>
+          </div>
+          <div class="mt-4 rounded-lg border border-tzx-border bg-tzx-panel/40 p-3">
+            <div class="text-xs font-semibold text-tzx-red mb-1">ODD Strategy &amp; Entry</div>
+            <p class="text-[11px] text-tzx-muted leading-relaxed">When trading odd digits, look for a market where the red bar and the green bar are both on odd digits on the 1000 tick chart. If you find a suitable market, change the ticks to 30 ticks and wait for the green bar to be on an odd digit. The bar momentum must be above 60% for odd.</p>
+            <div class="mt-2 text-[11px]"><span class="font-semibold text-tzx-text">ENTRY POINT:</span> <span class="text-tzx-muted">Wait for the moving cursor to hit the green bar, then click Start the bot.</span></div>
+          </div>
+          <div class="mt-4 rounded-lg border border-tzx-border bg-tzx-panel/40 p-3">
+            <div class="text-xs font-semibold text-tzx-green mb-1">OVER 3 Market</div>
+            <p class="text-[11px] text-tzx-muted leading-relaxed">Look for a market on which Over 3 has 65% and is increasing, on the 30 sec/tick chart.</p>
+          </div>
+          <div class="mt-4 rounded-lg border border-tzx-border bg-tzx-panel/40 p-3">
+            <div class="text-xs font-semibold text-tzx-red mb-1">UNDER 6 Market</div>
+            <p class="text-[11px] text-tzx-muted leading-relaxed">Look for a market on which Under 6 has 65% and is increasing, on the 30 sec/tick chart.</p>
+          </div>
+          <div class="mt-4 rounded-lg border border-tzx-border bg-tzx-panel/40 p-3">
+            <div class="text-xs font-semibold text-tzx-green mb-1">RISE Market</div>
+            <p class="text-[11px] text-tzx-muted leading-relaxed">Look for a market on which Rise has 65% and is increasing, on the 30 sec/tick chart.</p>
+            <div class="mt-2 text-[11px]"><span class="font-semibold text-tzx-text">ENTRY:</span> <span class="text-tzx-muted">Wait for 3 consecutive falls and then one rise to start trading.</span></div>
+          </div>
+          <div class="mt-4 rounded-lg border border-tzx-border bg-tzx-panel/40 p-3">
+            <div class="text-xs font-semibold text-tzx-red mb-1">FALL Market</div>
+            <p class="text-[11px] text-tzx-muted leading-relaxed">Look for a market on which Fall has 65% and is increasing in momentum, on the 30 sec/tick chart.</p>
+            <div class="mt-2 text-[11px]"><span class="font-semibold text-tzx-text">ENTRY:</span> <span class="text-tzx-muted">Wait for 3 consecutive rises and then one fall to start trading.</span></div>
+          </div>
         </div>
       `)}
     </div>
@@ -3537,7 +3563,7 @@ window.placeTrade=function(type,direction,stake,extra={}){
     const r=await send({buy:1,price:stake,parameters});const tAck=performance.now();const id=String(r.buy.contract_id);
     showExec(tAck-tClick,tSend-tClick,tAck-tSend);
     const c={id,type,direction,stake,market:state.market,entryPrice:state.price,entryDigit:state.lastDigit,time:new Date().toISOString(),status:'open',duration:dur,...extra};
-    state.openContracts.push(c);S.pocs.set(id,{c});showToast('Contract '+id+' opened: '+type+' '+direction,'success');
+    state.openContracts.push(c);S.pocs.set(id,{c});
     send({proposal_open_contract:1,contract_id:r.buy.contract_id,subscribe:1}).then(w=>{const q=S.pocs.get(id);if(q)q.sub=w.subscription?.id;}).catch(()=>{});
     scheduleRender();
   }catch(e){S.failed=true;showToast('Trade rejected: '+e.message,'error');}finally{S.inflight--;const d=S.failed?300:0;S.failed=false;setTimeout(flushWaiters,d);}};
