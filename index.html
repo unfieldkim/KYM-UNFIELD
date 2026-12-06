@@ -1068,9 +1068,18 @@ function settleContract(c) {
   }
 }
 
+// ===================== DIGIT-CONTRACT MARKETS =====================
+/** Markets not offered for digit contracts (Even/Odd, Over/Under, Match/Differ) or the AI Deep Scanner: Boom, Crash, Step Index, Jump 100. */
+const DIGIT_EXCLUDED = ['BOOM300N', 'BOOM500', 'BOOM1000', 'CRASH300N', 'CRASH500', 'CRASH1000', 'stpRNG', 'JD100'];
+function digitMarkets() { return state.markets.filter(m => !DIGIT_EXCLUDED.includes(m)); }
+
 // ===================== PAGES =====================
 function renderPage() {
   const main = $('#main-content');
+  if (['eo', 'ou', 'md', 'scanner'].includes(state.currentPage) && DIGIT_EXCLUDED.includes(state.market)) {
+    state.market = digitMarkets().includes('R_100') ? 'R_100' : digitMarkets()[0];
+    const mb = $('#market-badge'); if (mb) mb.textContent = state.market;
+  }
   const pages = {
     dashboard: renderDashboard,
     eo: renderEO,
@@ -1353,12 +1362,12 @@ function renderEO(el) {
   el.innerHTML = `
     <!-- Top toolbar -->
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <div class="flex items-center gap-2 flex-1 min-w-0">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
         <select onchange="state.market=this.value;$('#market-badge').textContent=this.value;showToast('Market: '+this.value)"
-          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green">
-          ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
+          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green min-w-0 max-w-full">
+          ${digitMarkets().map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
         </select>
-        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5">
+        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5 shrink-0">
           ${[30,50,60,120,1000].map(n => `
             <button onclick="state.eo.sampleSize=${n};renderPage()"
               class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all
@@ -1366,7 +1375,7 @@ function renderEO(el) {
           `).join('')}
         </div>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-tzx-green border border-emerald-500/30" data-live="even-badge">Even: ${mom.evenPct.toFixed(2)}%</span>
         <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/15 text-tzx-red border border-red-500/30" data-live="odd-badge">Odd: ${mom.oddPct.toFixed(2)}%</span>
       </div>
@@ -1446,7 +1455,7 @@ function renderEO(el) {
                 <label class="text-[10px] text-tzx-muted">VOLATILITY</label>
                 <select class="w-full mt-0.5 bg-tzx-panel border border-tzx-border rounded-lg px-2 py-1.5 text-xs"
                   onchange="state.market=this.value;$('#market-badge').textContent=this.value">
-                  ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
+                  ${digitMarkets().map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -1625,12 +1634,12 @@ function renderOU(el) {
   el.innerHTML = `
     <!-- Top toolbar -->
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <div class="flex items-center gap-2 flex-1 min-w-0">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
         <select onchange="state.market=this.value;$('#market-badge').textContent=this.value;showToast('Market: '+this.value)"
-          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green">
-          ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
+          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green min-w-0 max-w-full">
+          ${digitMarkets().map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
         </select>
-        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5">
+        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5 shrink-0">
           ${[30,50,60,120,1000].map(n => `
             <button onclick="state.ou.sampleSize=${n};renderPage()"
               class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all
@@ -1638,7 +1647,7 @@ function renderOU(el) {
           `).join('')}
         </div>
       </div>
-      <div class="flex items-center gap-2 text-[11px]">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto text-[11px]">
         <span class="px-2 py-1 rounded-lg bg-purple-500/15 text-purple-300 border border-purple-500/30">Over momentum</span>
         <span class="px-2 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">Under momentum</span>
       </div>
@@ -1730,7 +1739,7 @@ function renderOU(el) {
                 <label class="text-[10px] text-tzx-muted">VOLATILITY</label>
                 <select class="w-full mt-0.5 bg-tzx-panel border border-tzx-border rounded-lg px-2 py-1.5 text-xs"
                   onchange="state.market=this.value;$('#market-badge').textContent=this.value">
-                  ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
+                  ${digitMarkets().map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -1882,12 +1891,12 @@ function renderMD(el) {
   el.innerHTML = `
     <!-- Top toolbar -->
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <div class="flex items-center gap-2 flex-1 min-w-0">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
         <select onchange="state.market=this.value;$('#market-badge').textContent=this.value;showToast('Market: '+this.value)"
-          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green">
-          ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
+          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green min-w-0 max-w-full">
+          ${digitMarkets().map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
         </select>
-        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5">
+        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5 shrink-0">
           ${[30,50,60,120,1000].map(n => `
             <button onclick="state.md.sampleSize=${n};renderPage()"
               class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all
@@ -1895,7 +1904,7 @@ function renderMD(el) {
           `).join('')}
         </div>
       </div>
-      <div class="flex items-center gap-2 text-[11px]">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto text-[11px]">
         <span class="px-2 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">Digit ${dig}: ${digPct.toFixed(2)}%</span>
         <span class="px-2 py-1 rounded-lg bg-tzx-panel text-tzx-muted border border-tzx-border">Sample ${mom.samples}</span>
       </div>
@@ -1976,7 +1985,7 @@ function renderMD(el) {
                 <label class="text-[10px] text-tzx-muted">VOLATILITY</label>
                 <select class="w-full mt-0.5 bg-tzx-panel border border-tzx-border rounded-lg px-2 py-1.5 text-xs"
                   onchange="state.market=this.value;$('#market-badge').textContent=this.value">
-                  ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
+                  ${digitMarkets().map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -2137,12 +2146,12 @@ function renderRF(el) {
   el.innerHTML = `
     <!-- Top toolbar -->
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <div class="flex items-center gap-2 flex-1 min-w-0">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
         <select onchange="state.market=this.value;$('#market-badge').textContent=this.value;showToast('Market: '+this.value);if(state.rf.chartMode==='deriv')renderPage()"
-          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green">
+          class="bg-tzx-panel border border-tzx-border rounded-lg px-3 py-1.5 text-xs font-medium outline-none focus:border-tzx-green min-w-0 max-w-full">
           ${state.markets.map(m => `<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}
         </select>
-        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5">
+        <div class="flex items-center gap-1 bg-tzx-panel border border-tzx-border rounded-lg p-0.5 shrink-0">
           ${[30,50,60,120,1000].map(n => `
             <button onclick="state.rf.sampleSize=${n};renderPage()"
               class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all
@@ -2150,7 +2159,7 @@ function renderRF(el) {
           `).join('')}
         </div>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-tzx-green border border-emerald-500/30" data-live="rise-badge">Rise: ${mom.risePct.toFixed(2)}%</span>
         <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/15 text-tzx-red border border-red-500/30" data-live="fall-badge">Fall: ${mom.fallPct.toFixed(2)}%</span>
       </div>
@@ -3348,7 +3357,8 @@ const S={ws:null,rid:1,pend:new Map(),hb:null,retries:0,timer:null,tickSub:null,
 const el=id=>document.getElementById(id);
 class AuthError extends Error{constructor(m,fatal){super(m);this.fatal=!!fatal;}}
 const mask=t=>t.length>8?t.slice(0,4)+'…'+t.slice(-2):'••••';
-function setStatus(m,p){el('auth-progress').classList.toggle('hidden',!m);el('auth-status').textContent=m||'';el('auth-bar').style.width=(p||0)+'%';}
+/* Every connection step (OAuth exchange, credential check, WebSocket, balance, ticks) shows as one friendly message. */
+function setStatus(m,p){el('auth-progress').classList.toggle('hidden',!m);el('auth-status').textContent=m?'Connecting to Workshop…':'';el('auth-bar').style.width=(p||0)+'%';}
 function setErr(m){const e=el('auth-err');e.textContent=m||'';e.classList.toggle('hidden',!m);}
 const label=t=>t==='demo'?'DEMO':t==='real'?'REAL':(t||'UNKNOWN').toUpperCase();
 
@@ -3937,147 +3947,132 @@ setInterval(()=>{if(state.currentPage==='cfd'){const s=state.market;if(CF.sym!==
 </script>
 
 <script>
-/* UNFIELD AI Deep Scanner v2 (DSE-2.0). Research tool: measures observed frequencies against theoretical baselines, tests them with
-   multiple-comparison control and walk-forward validation, confirms only on fresh data, and logs predictions before outcomes.
-   It NEVER places trades. One shared socket (DerivSend), one ticks_history request per market per scan. */
+/* AI Deep Scanner: ranks every market for the chosen contract type and shows a confidence score per market.
+   It never places trades. One ticks_history request per market, shared socket (DerivSend). */
 (function(){
-const VER='DSE-2.0',el=id=>document.getElementById(id),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),sum=a=>a.reduce((x,y)=>x+y,0);
-const SC={fam:'ALL',n:2000,dur:5,wins:[25,50,100,250,500],auto:true,every:60,run:false,paused:false,busy:false,scanId:0,timer:null,on:{},all:true,res:[],mk:{},raw:{},sel:null,selM:null,last:null,watch:{},log:[],diag:{req:0,fail:0,errs:[],ms:0,m:0},prog:'',minN:300};
-try{SC.log=JSON.parse(localStorage.getItem('tzx_scan_log')||'[]');}catch{}
-const saveLog=()=>{try{localStorage.setItem('tzx_scan_log',JSON.stringify(SC.log.slice(-3000)));}catch{}};
-const erf=x=>{const t=1/(1+.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-x*x);return x>=0?y:-y;},Phi=x=>.5*(1+erf(x/Math.SQRT2));
-const zInv=p=>{const t=Math.sqrt(-2*Math.log(p));return t-(2.515517+.802853*t+.010328*t*t)/(1+1.432788*t+.189269*t*t+.001308*t*t*t);};
-const zCrit=m=>zInv(.05/2/Math.max(1,m)),chiP=(x,k)=>1-Phi((Math.cbrt(x/k)-(1-2/(9*k)))/Math.sqrt(2/(9*k)));
-const wil=(k,n)=>{const p=k/n,z=1.96,d=1+z*z/n,c=p+z*z/(2*n),a=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n));return[(c-a)/d,(c+a)/d];};
-const pct=x=>x==null||!isFinite(x)?'—':(x*100).toFixed(2)+'%',f=(x,d=2)=>x==null||!isFinite(x)?'—':x.toFixed(d);
-/* ---- contract definitions: digit contracts use the LAST DIGIT of the price at the configured precision ---- */
-function defs(fam){const d=[],a=(fm,id,label,base,test,ct,bar)=>{if(fam==='ALL'||fam===fm)d.push({fm,id,label,base,test,ct,bar});};
-  for(let b=1;b<=5;b++)a('OU','O'+b,'OVER '+b,(9-b)/10,x=>x>b,'DIGITOVER',b);
-  for(let b=9;b>=5;b--)a('OU','U'+b,'UNDER '+b,b/10,x=>x<b,'DIGITUNDER',b);
-  a('EO','E','EVEN',.5,x=>x%2===0,'DIGITEVEN');a('EO','D','ODD',.5,x=>x%2===1,'DIGITODD');
-  a('RF','R','RISE',null,null,'CALL');a('RF','F','FALL',null,null,'PUT');
-  for(let t=0;t<=9;t++)a('MD','M'+t,'MATCHES '+t,.1,x=>x===t,'DIGITMATCH',t);
-  for(let t=0;t<=9;t++)a('MD','X'+t,'DIFFERS '+t,.9,x=>x!==t,'DIGITDIFF',t);
-  return d;}
-/* ---- data preparation and quality validation ---- */
-function prep(m){const pip=m.pip_size||2,T=m.history?.times||[],P=m.history?.prices||[];let bad=0,dups=0,gaps=0;const eps=[],prices=[],digits=[],dts=[];
-  for(let i=0;i<P.length;i++){const p=+P[i],t=+T[i];if(!isFinite(p)||p<=0||!isFinite(t)){bad++;continue;}
-    const L=eps.length;if(L&&t<eps[L-1]){bad++;continue;}if(L&&t===eps[L-1]&&p===prices[L-1]){dups++;continue;}
-    if(L)dts.push(t-eps[L-1]);eps.push(t);prices.push(p);digits.push(Number(p.toFixed(pip).slice(-1)));}
-  const med=dts.slice().sort((a,b)=>a-b)[dts.length>>1]||1;gaps=dts.filter(x=>x>Math.max(10,5*med)).length;
-  return{eps,prices,digits,pip,bad,dups,gaps,rate:eps.length>1?(eps.length-1)/(eps[eps.length-1]-eps[0]||1):0,lastEp:eps[eps.length-1]||0};}
-/* outcome series for a candidate. RF uses non-overlapping h-tick windows of RAW PRICES (flat = loss for both sides). */
-function series(c,D){if(c.fm!=='RF')return{y:D.digits.map(x=>c.test(x)?1:0),t:D.digits.map((_,i)=>i)};
-  const h=Math.max(5,SC.dur),y=[],t=[];for(let i=0;i+h<D.prices.length;i+=h){const a=D.prices[i],b=D.prices[i+h];y.push((c.id==='R'?b>a:b<a)?1:0);t.push(i);}return{y,t,h};}
-function rfFlat(D){const h=Math.max(5,SC.dur);let fl=0,n=0;for(let i=0;i+h<D.prices.length;i+=h){n++;if(D.prices[i+h]===D.prices[i])fl++;}return n?fl/n:0;}
-function evalCand(c,D,m,zc){
-  const s=series(c,D),n=s.y.length,k=sum(s.y),base=c.fm==='RF'?(1-rfFlat(D))/2:c.base,r={sym:D.sym,id:c.id,fm:c.fm,label:c.label,ct:c.ct,bar:c.bar,n,k,base};
-  if(n<(c.fm==='RF'?100:SC.minN)){r.status='INSUFFICIENT DATA';r.why='Only '+n+' independent observations (need '+(c.fm==='RF'?100:SC.minN)+')';r.p=n?k/n:null;return r;}
-  const p=k/n,ci=wil(k,n),se=Math.sqrt(base*(1-base)/n),z=(p-base)/se,pv=2*(1-Phi(Math.abs(z)));
-  Object.assign(r,{p,ci,se,z,pv,edge:p-base,edgeCI:[ci[0]-base,ci[1]-base],h2:2*Math.asin(Math.sqrt(p))-2*Math.asin(Math.sqrt(base)),zadj:z/zc,zc});
-  if(!isFinite(z)){r.status='INVALID CALCULATION';r.why='Non-finite statistic';return r;}
-  /* walk-forward: predict each outcome from the previous W outcomes only; compare squared error with the baseline */
-  const W=Math.min(250,n>>2);let rs=sum(s.y.slice(0,W)),dsum=0,d2=0,cnt=0;
-  for(let i=W;i<n;i++){const pr=rs/W,em=(pr-s.y[i])**2,eb=(base-s.y[i])**2,d=eb-em;dsum+=d;d2+=d*d;cnt++;rs+=s.y[i]-s.y[i-W];}
-  const md=dsum/cnt,sd=Math.sqrt(Math.max(1e-12,d2/cnt-md*md));r.wf={n:cnt,z:md/(sd/Math.sqrt(cnt)),skill:md/(sum(s.y.slice(W)).valueOf()?(base*(1-base)):1)};
-  const sig=z>=zc&&p>base,wfOk=r.wf.z>=zc,wfN=cnt>=1000;
-  r.status=sig&&wfOk?'STRONG EVIDENCE':sig?(wfN?'MODERATE EVIDENCE':'UNVALIDATED MODEL'):(z>=1.96&&p>base?'WEAK EVIDENCE':'NO VALIDATED EDGE');
-  r.why=sig?(wfOk?'Edge survives multiple-comparison control and walk-forward test':wfN?'Edge significant after correction, but earlier-window frequency did not predict later outcomes':'Edge significant, but too few walk-forward points to validate'):z>=1.96&&p>base?'Nominally significant (p<0.05) but not after correcting for '+Math.round(.05/(1-Phi(zc))/2)+' simultaneous tests':'Observed frequency is within normal random variation of the baseline';
-  return r;}
-/* ---- descriptive layers (L1-L7), computed once per market ---- */
-function layers(D){const n=D.digits.length,dg=D.digits,cnt=Array(10).fill(0);dg.forEach(x=>cnt[x]++);const L={n,cnt};
-  const chi=sum(cnt.map(c=>(c-n/10)**2/(n/10)));L.chi={x:chi,p:chiP(chi,9),valid:n/10>=5};
-  const T=Array.from({length:10},()=>Array(10).fill(0));for(let i=1;i<n;i++)T[dg[i-1]][dg[i]]++;const N=n-1,R=T.map(r=>sum(r)),C=[...Array(10).keys()].map(j=>sum(T.map(r=>r[j])));
-  let cx=0,okc=0;for(let i=0;i<10;i++)for(let j=0;j<10;j++){const e=R[i]*C[j]/N;if(e>=5)okc++;if(e>0)cx+=(T[i][j]-e)**2/e;}L.T=T;L.R=R;L.tchi={x:cx,p:chiP(cx,81),valid:okc>=80};
-  const run=(fn)=>{const best={};let cur=null,len=0;for(let i=0;i<n;i++){const v=fn(dg[i]);if(v===cur)len++;else{cur=v;len=1;}best[v]=Math.max(best[v]||0,len);}return best;};
-  const par=dg.map(x=>x%2);let runs=1;for(let i=1;i<n;i++)if(par[i]!==par[i-1])runs++;const n1=sum(par),n2=n-n1,mu=2*n1*n2/n+1,sg=Math.sqrt((mu-1)*(mu-2)/(n-1));
-  L.streak={digit:run(x=>x),parity:run(x=>x%2),hl:run(x=>x>=5?1:0),alt:runs/(n-1),runsZ:(runs-mu)/sg};
-  const last=Array(10).fill(-1);dg.forEach((x,i)=>last[x]=i);L.gap=last.map(i=>i<0?null:n-1-i);
-  const h=Math.max(5,SC.dur);let up=0,dn=0,fl=0,ab=0,w=0;for(let i=0;i+h<D.prices.length;i+=h){const d=D.prices[i+h]-D.prices[i];w++;d>0?up++:d<0?dn++:fl++;ab+=Math.abs(d);}
-  const sdv=k=>{const s=D.prices.slice(-k-1),d=s.slice(1).map((x,i)=>x-s[i]);return Math.sqrt(sum(d.map(x=>x*x))/d.length);},s100=sdv(100),s500=sdv(Math.min(500,n-1));
-  L.px={h,w,up,dn,fl,mean:w?ab/w:0,s100,s500,ratio:s100/s500,regime:s100/s500>1.3?'EXPANSION':s100/s500<.77?'CONTRACTION':'STABLE'};return L;}
+const el=id=>document.getElementById(id),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),sum=a=>a.reduce((x,y)=>x+y,0);
+const MIN_CONF=70; /* only markets at or above this confidence are shown */
+const SC={fam:'EO',win:20,n:1000,run:false,busy:false,scanId:0,every:30,raw:{},last:null,done:0,total:0,fail:0};
+const FAMS=[['EO','Even / Odd'],['OU','Over / Under'],['MD','Match / Differ'],['RF','Rise / Fall']];
+const short=m=>{let x;if((x=/^R_(\d+)$/.exec(m)))return'VOL'+x[1];if((x=/^1HZ(\d+)V$/.exec(m)))return'VOL'+x[1]+'·1s';if((x=/^JD(\d+)$/.exec(m)))return'JMP'+x[1];if(m==='stpRNG')return'STEP';return String(m).replace(/N$/,'');};
+
+/* ---- data preparation ---- */
+function prep(m,sym){const pip=m.pip_size||2,T=(m.history&&m.history.times)||[],P=(m.history&&m.history.prices)||[],eps=[],prices=[],digits=[];
+  for(let i=0;i<P.length;i++){const p=+P[i],t=+T[i];if(!isFinite(p)||p<=0||!isFinite(t))continue;if(eps.length&&t<eps[eps.length-1])continue;
+    eps.push(t);prices.push(p);digits.push(Number(p.toFixed(pip).slice(-1)));}
+  return{sym,pip,eps,prices,digits,lastEp:eps[eps.length-1]||0};}
+
+/* ---- scoring (internal) ---- */
+const WS=[10,20,40,80,160];
+function lean(h,base){const n=h.length,sh=w=>sum(h.slice(-w))/w,sd=Math.sqrt(base*(1-base)),ws=WS.filter(w=>w<=n);if(!ws.length)return{c:0,mx:0};
+  const zs=ws.map(w=>(sh(w)-base)/(sd/Math.sqrt(w))),strength=clamp(sum(zs)/zs.length/2.5),agree=ws.filter(w=>sh(w)>base).length/ws.length;
+  const bl=[];for(let i=0;i<5&&n>=(i+1)*20;i++)bl.push(sum(h.slice(n-(i+1)*20,n-i*20))/20);
+  const mean=bl.length?sum(bl)/bl.length:0,std=bl.length>1?Math.sqrt(sum(bl.map(b=>(b-mean)**2))/bl.length):.2,stab=1-clamp(std/.25),mom=clamp((sh(5)-base)/(1-base));
+  let c=.4*strength+.25*agree+.15*stab+.2*mom;if(h.slice(-3).every(x=>!x))c*=.8;
+  let run=0,mx=0;h.slice(-100).forEach(x=>{run=x?0:run+1;mx=Math.max(mx,run);});return{c:clamp(c),mx};}
+function volRatio(P){const d=P.slice(1).map((x,i)=>x-P[i]);if(d.length<300)return 1;const sd=a=>Math.sqrt(sum(a.map(x=>x*x))/a.length);return sd(d.slice(-50))/(sd(d.slice(-300))||1);}
+const riskOf=(conf,mx,vr)=>{let s=0;if(mx>=6)s+=2;else if(mx>=4)s++;if(vr>1.4)s++;if(conf<60)s++;return s>=3?'HIGH':s===2?'MED':'LOW';};
+const recPlan=(dir,b)=>{try{const r=OU_RECOVERY_MAP[dir][b];return r?{dir:r[0],th:r[1]}:null;}catch(e){return null;}};
+function recReady(dg,rp){const d=dg.slice(-24).reverse();if(d.length<24)return false;const hit=x=>rp.dir==='Over'?x>rp.th:x<rp.th;if(!hit(d[0]))return false;
+  const recent=d.slice(0,4).filter(hit).length,prior=d.slice(4,24).filter(hit).length/20;return recent>=3&&recent/4>prior;}
+
+/* ---- one market -> one card model for the chosen contract type ---- */
+function analyse(D,fam){const dg=D.digits,n=dg.length;if(n<160)return null;
+  const age=Date.now()/1000-D.lastEp,vr=volRatio(D.prices),w=SC.win,share=f=>sum(dg.slice(-w).map(x=>f(x)?1:0))/w*100,ser=f=>dg.map(x=>f(x)?1:0);
+  let best=null;const consider=m=>{if(!best||m.conf>best.conf)best=m;};
+  if(fam==='EO'){
+    [['EVEN',x=>x%2===0],['ODD',x=>x%2===1]].forEach(([nm,f])=>{const L=lean(ser(f),.5);consider({pick:nm,conf:L.c*100,mx:L.mx});});
+    best.rows=[['EVEN',share(x=>x%2===0),'g'],['ODD',share(x=>x%2===1),'r']];
+    best.last=dg.slice(-10).map(x=>({k:x%2===0?'g':'r',l:x}));best.mode='dots';best.use={dir:best.pick==='EVEN'?'Even':'Odd'};
+  }else if(fam==='OU'){
+    const C=[];[0,1,2,3].forEach(b=>C.push({dir:'Over',b,base:(9-b)/10,f:x=>x>b}));[9,8,7,6].forEach(b=>C.push({dir:'Under',b,base:b/10,f:x=>x<b}));
+    C.forEach(c=>{const L=lean(ser(c.f),c.base),rp=recPlan(c.dir,c.b),ready=!!rp&&recReady(dg,rp);consider({pick:c.dir.toUpperCase()+' '+c.b,conf:L.c*100+(ready?3:0),mx:L.mx,c,rp,ready});});
+    const c=best.c;best.rows=[['OVER '+c.b,share(x=>x>c.b),'g'],['UNDER '+c.b,share(x=>x<c.b),'r']];
+    best.last=dg.slice(-10).map(x=>({k:c.f(x)?'g':'r',l:x}));best.mode='chips';
+    best.sub=best.rp?'Recovery · '+best.rp.dir.toUpperCase()+' '+best.rp.th+' · '+(best.ready?'READY':'WAIT'):null;best.use={dir:c.dir,bar:c.b};
+  }else if(fam==='MD'){
+    for(let d=0;d<=9;d++){const i=dg.lastIndexOf(d),gap=i<0?n:n-1-i;
+      let L=lean(ser(x=>x!==d),.9),conf=L.c*100*(gap<2?.85:1);consider({pick:'DIFFERS '+d,conf,mx:L.mx,d,kind:'Differ',gap});
+      L=lean(ser(x=>x===d),.1);conf=Math.min(65,L.c*100*(gap<=10?1:.7));consider({pick:'MATCHES '+d,conf,mx:L.mx,d,kind:'Match',gap});}
+    const d=best.d;best.rows=[['DIFFERS '+d,share(x=>x!==d),'g'],['MATCH '+d,share(x=>x===d),'r']];
+    best.last=dg.slice(-10).map(x=>({k:x===d?'a':'n',l:x}));best.mode='chips';
+    best.sub='Digit '+d+' · '+(best.gap===0?'on the last tick':'last seen '+best.gap+' ticks ago');best.use={dir:best.kind,digit:d};
+  }else{
+    const P=D.prices,dirs=[];for(let i=1;i<P.length;i++)dirs.push(P[i]>P[i-1]?1:P[i]<P[i-1]?0:null);
+    const mv=dirs.filter(x=>x!=null);if(mv.length<160)return null;
+    const df=P.slice(-101).slice(1).map((x,i)=>x-P.slice(-101)[i]),sd=Math.sqrt(sum(df.map(x=>x*x))/df.length)||1,nz=(P[P.length-1]-P[P.length-21])/(sd*Math.sqrt(20));
+    const adj=up=>{const a=Math.min(10,Math.abs(nz)*4);return(nz>0)===up?a:-a;};
+    let L=lean(mv,.5);consider({pick:'RISE',conf:L.c*100+adj(true),mx:L.mx});
+    L=lean(mv.map(x=>1-x),.5);consider({pick:'FALL',conf:L.c*100+adj(false),mx:L.mx});
+    const win=mv.slice(-w),up=sum(win)/win.length*100;best.rows=[['RISE',up,'g'],['FALL',100-up,'r']];
+    best.last=dirs.slice(-10).map(x=>({k:x==null?'n':x?'g':'r',l:x==null?'•':x?'▲':'▼'}));best.mode='chips';best.use={dir:best.pick==='RISE'?'Rise':'Fall'};
+  }
+  best.conf=Math.round(clamp(best.conf,0,99));best.sym=D.sym;best.fam=fam;best.stale=age>30;best.risk=riskOf(best.conf,best.mx,vr);best.guard=Math.max(3,Math.min(6,best.mx+1));
+  return best;}
+const cards=()=>digitMarkets().map(s=>SC.raw[s]?analyse(SC.raw[s],SC.fam):null).filter(c=>c&&c.conf>=MIN_CONF).sort((a,b)=>(a.stale-b.stale)||b.conf-a.conf);
+
+/* ---- card UI ---- */
+const ICON={star:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  plus:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>'};
+const TONE={g:['#2bd4a0','rgba(43,212,160,.18)'],r:['#f0506e','rgba(240,80,110,.18)'],a:['#f5b942','rgba(245,185,66,.2)'],n:['#6b7a90','rgba(107,122,144,.16)']};
+const confCol=c=>c>=75?'#2bd4a0':c>=55?'#f5b942':'#f0506e',riskCol=r=>r==='LOW'?'#2bd4a0':r==='MED'?'#f5b942':'#f0506e';
+function badge(i){return i===0?['BEST','#f5b942','rgba(245,185,66,.1)','rgba(245,185,66,.45)',ICON.star]:i===1?['2ND','#9aa7bd','rgba(154,167,189,.08)','rgba(154,167,189,.35)',ICON.star]:['#'+(i+1),'#7a8aa3','rgba(122,138,163,.06)','rgba(122,138,163,.25)',''];}
+function cardHTML(c,i){const[bl,bc,bg,bd,bi]=badge(i),rc=confCol(c.conf);
+  const row=r=>`<div class="flex items-center gap-3"><span class="w-[4.6rem] shrink-0 text-[11px] font-bold tracking-wide" style="color:${TONE[r[2]][0]}">${r[0]}</span><div class="flex-1 h-1.5 rounded-full overflow-hidden" style="background:rgba(148,163,184,.14)"><div class="h-full rounded-full" style="width:${clamp(r[1],0,100).toFixed(1)}%;background:${r[2]==='g'?'linear-gradient(90deg,#16a37a,#34e3a8)':'linear-gradient(90deg,#c2334f,#f0506e)'}"></div></div><span class="w-14 text-right font-mono text-[13px]" style="color:${TONE[r[2]][0]}">${r[1].toFixed(1)}%</span></div>`;
+  const tick=t=>c.mode==='dots'?`<span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${TONE[t.k][0]}"></span>`:`<span class="inline-flex items-center justify-center w-[18px] h-[18px] rounded-md text-[10px] font-mono" style="background:${TONE[t.k][1]};color:${TONE[t.k][0]}">${t.l}</span>`;
+  return `<div class="rounded-2xl p-4 border" style="background:linear-gradient(180deg,#16233a,#111b2e);border-color:rgba(100,130,180,.22)${c.stale?';opacity:.55':''}">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <span class="font-mono font-semibold text-[15px]" style="color:#a78bfa">${short(c.sym)}</span>
+      <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold" style="color:${bc};background:${bg};border:1px solid ${bd}">${bi}${bl}</span>
+      <button type="button" onclick="DSE.use('${c.sym}')" title="Use in the ${c.fam} bot" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold" style="color:#2bd4a0;background:rgba(43,212,160,.08);border:1px solid rgba(43,212,160,.4)">${ICON.plus}${c.pick}</button>
+    </div>
+    <div class="space-y-2">${c.rows.map(row).join('')}</div>
+    <div class="rounded-lg mt-3 p-2.5" style="background:rgba(10,17,30,.55);border:1px solid rgba(100,130,180,.18)">
+      <div class="text-[9px] tracking-widest mb-1.5" style="color:#5d6d86">LAST 10 TICKS</div>
+      <div class="flex flex-wrap items-center gap-1">${c.last.map(tick).join('')}</div>
+      ${c.sub?`<div class="text-[10px] mt-2 font-mono" style="color:#7f90a9">${c.sub}</div>`:''}
+    </div>
+    <div class="flex items-center gap-3 mt-3"><span class="font-mono text-2xl" style="color:${rc}">${c.conf}%</span>
+      <div class="flex-1 h-1.5 rounded-full overflow-hidden" style="background:rgba(148,163,184,.14)"><div class="h-full rounded-full" style="width:${c.conf}%;background:${rc}"></div></div></div>
+    <div class="flex items-center justify-between mt-2 text-[10px]"><span class="font-semibold tracking-wide" style="color:${riskCol(c.risk)}">${c.risk} RISK</span><span style="color:#7f90a9">${c.stale?'STALE DATA · ':''}Loss guard ${c.guard}</span></div>
+  </div>`;}
+
+const chip=on=>'px-3 py-1.5 rounded-lg text-xs font-semibold '+(on?'bg-tzx-green text-black':'bg-tzx-panel border border-tzx-border text-tzx-textDim hover:border-tzx-green/50');
+function status(){if(!Auth.ready())return'Connect to Deriv to start scanning';if(!SC.run)return SC.last?'Stopped · last update '+Math.round((Date.now()-SC.last)/1000)+'s ago':'Press Start Scan';
+  if(SC.busy)return'Scanning markets… '+SC.done+'/'+SC.total+(SC.fail?' · '+SC.fail+' failed':'');return'Live · updated '+Math.round((Date.now()-SC.last)/1000)+'s ago · refreshes every '+SC.every+'s';}
+function paint(){if(state.currentPage!=='scanner')return;const b=el('dse-body'),s=el('dse-status'),t=el('dse-toggle'),f=el('dse-fam'),w=el('dse-win');
+  if(s)s.textContent=status();if(t){t.textContent=SC.run?'Stop Scan':'Start Scan';t.className='px-4 py-2 rounded-lg text-sm '+(SC.run?'btn-red':'btn-green');}
+  if(f)f.innerHTML=FAMS.map(x=>`<button type="button" class="${chip(SC.fam===x[0])}" onclick="DSE.set('fam','${x[0]}')">${x[1]}</button>`).join('');
+  if(w)w.innerHTML=[10,20,30,60].map(x=>`<button type="button" class="${chip(SC.win===x)} !px-2.5 !py-1 font-mono" onclick="DSE.set('win',${x})">${x}</button>`).join('');
+  if(!b)return;const c=cards();
+  b.innerHTML=c.length?c.map(cardHTML).join(''):`<div class="col-span-full text-center text-sm text-tzx-muted py-16">${SC.run?(SC.busy&&!SC.last?'Scanning markets…':'No market is at '+MIN_CONF+'% confidence or higher right now. Checking again shortly.'):'Start the scan to find markets at '+MIN_CONF+'% confidence or higher.'}</div>`;}
+window.renderScanner=function(root){
+  root.innerHTML=`<div class="mb-4 flex items-start justify-between gap-3 flex-wrap"><div><h1 class="text-xl font-semibold">AI Deep Scanner</h1><p id="dse-status" class="text-xs text-tzx-muted mt-0.5"></p></div><button id="dse-toggle" type="button" onclick="DSE.toggle()"></button></div>
+    <div class="flex flex-wrap items-center gap-2 mb-2" id="dse-fam"></div>
+    <div class="flex items-center gap-2 mb-4"><span class="text-[11px] text-tzx-muted">Ticks</span><div class="flex gap-1" id="dse-win"></div></div>
+    <div id="dse-body" class="grid gap-3 grid-cols-1 md:grid-cols-2 2xl:grid-cols-3"></div>
+    <p class="text-[10px] text-tzx-muted mt-4">Confidence shows how strongly recent ticks lean toward a pick. It is not a guarantee: any trade can lose.</p>`;paint();};
+
 /* ---- scan engine ---- */
-const mkList=()=>SC.all?state.markets.slice():state.markets.filter(m=>SC.on[m]);
-async function runScan(){if(SC.busy||!Auth.ready()||!SC.run||SC.paused)return;const id=++SC.scanId,t0=Date.now(),q=mkList(),defsL=defs(SC.fam),out=[];SC.busy=true;SC.diag.m=q.length;SC.prog='Scanning…';paint();
-  const ok=()=>SC.scanId===id&&SC.run&&!SC.paused;
-  const w=async()=>{while(q.length&&ok()){const s=q.shift();SC.mk[s]={...SC.mk[s],status:'fetching'};
-    try{SC.diag.req++;const m=await DerivSend({ticks_history:s,style:'ticks',count:SC.n,end:'latest'});if(!ok())return;const D=prep(m);D.sym=s;SC.raw[s]=D;const age=Date.now()/1000-D.lastEp;
-      SC.mk[s]={status:age>30?'STALE':'OK',ticks:D.eps.length,rate:D.rate,age,lastEp:D.lastEp,price:D.prices[D.prices.length-1],digit:D.digits[D.digits.length-1],win:(D.lastEp-D.eps[0])/60,dups:D.dups,gaps:D.gaps,bad:D.bad,pip:D.pip};
-      if(D.eps.length<SC.minN){SC.mk[s].status='INSUFFICIENT';}
-      D.L=D.eps.length>=50?layers(D):null;const zc=zCrit(defsL.length*Math.max(1,mkList().length));
-      defsL.forEach(c=>{const r=evalCand(c,D,defsL.length,zc);r.mk=s;if(age>30&&r.status!=='INSUFFICIENT DATA')r.status='DATA STALE';r.lastEp=D.lastEp;out.push(r);});
-      resolveLog(s,D);updateWatch(s,D,defsL);
-    }catch(e){if(SC.scanId!==id)return;SC.diag.fail++;SC.diag.errs.unshift(s+': '+e.message);SC.diag.errs=SC.diag.errs.slice(0,5);SC.mk[s]={status:'FAILED: '+e.message};}
-    SC.prog='Scanned '+(out.length?new Set(out.map(r=>r.sym)).size:0)+'/'+SC.diag.m;if(Math.random()<.3)paint();}};
-  await Promise.all([w(),w(),w()]);
-  if(SC.scanId!==id)return;SC.busy=false;if(!SC.run||SC.paused)return;
-  SC.res=rank(out);SC.last=Date.now();SC.diag.ms=Date.now()-t0;SC.prog='';registerTop();await quotes();saveLog();paint();}
-const TIER=['STRONG EVIDENCE','MODERATE EVIDENCE','WEAK EVIDENCE','NO VALIDATED EDGE','UNVALIDATED MODEL','INSUFFICIENT DATA','DATA STALE','INVALID CALCULATION'],tr=s=>{const i=TIER.indexOf(s);return i<0?9:s==='UNVALIDATED MODEL'?1.5:i;};
-function rank(a){a.sort((x,y)=>tr(x.status)-tr(y.status)||(y.zadj??-99)-(x.zadj??-99));let top=null;a.forEach(r=>{if(r.zadj==null)return;if(!top||tr(r.status)!==tr(top.status)){top=r;r.tie=false;}else r.tie=(top.z-r.z)<1;});return a;}
-async function quotes(){const top=SC.res.filter(r=>r.p!=null&&r.status!=='DATA STALE').slice(0,5);
-  for(const r of top){if(!SC.run)return;try{const p={proposal:1,amount:1,basis:'stake',contract_type:r.ct,currency:state.currency||'USD',duration:r.fm==='RF'?Math.max(5,SC.dur):1,duration_unit:'t',underlying_symbol:r.sym};if(r.bar!=null)p.barrier=String(r.bar);
-    const m=await DerivSend(p),mult=m.proposal.payout/m.proposal.ask_price;r.q={mult,be:1/mult,evBase:r.base*mult-1,evObs:r.p*mult-1};}catch(e){r.q={err:e.message};}}}
-/* ---- confirmation: fresh, disjoint observations only, one pre-registered hypothesis per candidate ---- */
-function registerTop(){const c=SC.res.filter(r=>/EVIDENCE/.test(r.status)).slice(0,5);c.forEach(r=>{const k=r.sym+'|'+r.id;if(!SC.watch[k])SC.watch[k]={sym:r.sym,id:r.id,label:r.label,base:r.base,reg:Date.now(),regEp:r.lastEp,n:0,k:0,checks:[],state:'COLLECTING',why:''};});}
-function updateWatch(sym,D,dl){Object.values(SC.watch).filter(w=>w.sym===sym&&w.state==='COLLECTING').forEach(w=>{const c=dl.find(x=>x.id===w.id);if(!c)return;
-  if(Date.now()-w.reg>1800000){w.state='EXPIRED';w.why='30-minute window elapsed';return;}
-  let i0=D.eps.findIndex(e=>e>w.regEp);if(i0<0)return;let newN=0,newK=0;
-  if(c.fm==='RF'){const h=Math.max(5,SC.dur),st=Math.max(0,i0-1);let i=st;for(;i+h<D.prices.length;i+=h){newN++;if(c.id==='R'?D.prices[i+h]>D.prices[i]:D.prices[i+h]<D.prices[i])newK++;}w.regEp=D.eps[Math.max(st,i-0)]??w.regEp;if(!newN)return;}
-  else{for(let i=i0;i<D.digits.length;i++){newN++;if(c.test(D.digits[i]))newK++;}w.regEp=D.lastEp;}
-  if(!newN)return;w.n+=newN;w.k+=newK;const z=(w.k/w.n-w.base)/Math.sqrt(w.base*(1-w.base)/w.n);w.checks.push({t:Date.now(),newN,z});w.checks=w.checks.slice(-8);
-  if(w.n>=500){if(z>=1.645){w.state='CONFIRMED';w.why='Fresh data (n='+w.n+') exceeds baseline at one-sided 5%';window.TZXSound&&TZXSound('scanner');showToast('Scanner: '+w.label+' on '+w.sym+' confirmed on fresh data','info');}else{w.state='RESET';w.why='Fresh data (n='+w.n+', z='+z.toFixed(2)+') did not confirm';}}});}
-/* ---- research log: predictions recorded before outcomes, resolved on later fresh ticks ---- */
-function logTop(){}
-function recordPreds(){const now=Date.now();SC.res.filter(r=>r.p!=null&&r.status!=='DATA STALE').slice(0,10).forEach(r=>{
-  if(SC.log.some(q=>q.sym===r.sym&&q.id===r.id&&q.out==null))return;const D=SC.raw[r.sym];
-  SC.log.push({ts:now,sym:r.sym,id:r.id,label:r.label,p:r.p,base:r.base,score:r.zadj,n:r.n,win:SC.n,ver:VER,lastEp:r.lastEp,px:D.prices[D.prices.length-1],h:Math.max(5,SC.dur),fm:r.fm,out:null});});}
-function resolveLog(sym,D){const dl=defs('ALL');SC.log.forEach(q=>{if(q.sym!==sym||q.out!=null)return;const i=D.eps.findIndex(e=>e>q.lastEp);if(i<0)return;const c=dl.find(x=>x.id===q.id);
-  if(q.fm==='RF'){const j=i-1+q.h;if(j>=D.prices.length)return;q.out=(q.id==='R'?D.prices[j]>q.px:D.prices[j]<q.px)?1:0;}else q.out=c.test(D.digits[i])?1:0;q.rt=Date.now();});}
-function perf(){const r=SC.log.filter(q=>q.out!=null),n=r.length,B=g=>g.length?sum(g.map(q=>(q.p-q.out)**2))/g.length:null,Bb=g=>g.length?sum(g.map(q=>(q.base-q.out)**2))/g.length:null,
-  ll=n?sum(r.map(q=>{const p=clamp(q.p,.001,.999);return-(q.out?Math.log(p):Math.log(1-p));}))/n:null,by=k=>{const m={};r.forEach(q=>(m[q[k]]=m[q[k]]||[]).push(q));return Object.entries(m).map(([a,g])=>[a,g.length,B(g),Bb(g)]).sort((x,y)=>y[1]-x[1]).slice(0,6);};
-  return{total:SC.log.length,n,hit:n?sum(r.map(q=>q.out))/n:null,brier:B(r),base:Bb(r),ll,market:by('sym'),contract:by('label')};}
-/* ---- UI ---- */
-const stc=s=>({'STRONG EVIDENCE':'bg-emerald-500/20 text-emerald-300','MODERATE EVIDENCE':'bg-green-500/20 text-green-300','WEAK EVIDENCE':'bg-amber-500/20 text-amber-300','NO VALIDATED EDGE':'bg-slate-500/20 text-slate-300','UNVALIDATED MODEL':'bg-sky-500/20 text-sky-300','DATA STALE':'bg-red-500/20 text-red-300','INVALID CALCULATION':'bg-red-500/20 text-red-300'}[s]||'bg-slate-600/20 text-slate-400');
-function bars(a,lab,hl){const mx=Math.max(...a,1);return'<svg viewBox="0 0 300 70" class="w-full h-20">'+a.map((v,i)=>'<rect x="'+(i*30+4)+'" y="'+(58-v/mx*54)+'" width="22" height="'+(v/mx*54)+'" fill="'+(hl&&hl(i)?'#22c55e':'#3b82f6')+'"/><text x="'+(i*30+15)+'" y="68" font-size="7" text-anchor="middle" fill="#94a3b8">'+(lab?lab[i]:i)+'</text>').join('')+'</svg>';}
-function spark(P){const p=P.slice(-300),mn=Math.min(...p),mx=Math.max(...p);return'<svg viewBox="0 0 300 60" class="w-full h-16"><polyline fill="none" stroke="#e2e8f0" stroke-width="1" points="'+p.map((v,i)=>(i/(p.length-1)*300)+','+(56-(v-mn)/((mx-mn)||1)*52)).join(' ')+'"/></svg>';}
-function detail(){const s=SC.selM||SC.res[0]?.sym,D=SC.raw[s];if(!D||!D.L)return'';const L=D.L,c=SC.res.find(r=>r.sym===s&&r.id===SC.sel)||SC.res.find(r=>r.sym===s&&r.p!=null),cd=c&&defs('ALL').find(x=>x.id===c.id);
-  const roll=c&&cd&&c.fm!=='RF'?SC.wins.map(w=>{const g=D.digits.slice(-w).filter(cd.test).length,ci=wil(g,w);return'<tr class="border-t border-tzx-border"><td class="p-1">last '+w+'</td><td>'+pct(g/w)+'</td><td>'+pct(ci[0])+' – '+pct(ci[1])+'</td><td>'+pct(g/w-c.base)+'</td></tr>';}).join(''):'';
-  const T=L.T.map((r,i)=>'<tr><td class="text-tzx-muted pr-1">'+i+'</td>'+r.map(v=>{const q=L.R[i]?v/L.R[i]:0;return'<td class="text-center" style="background:rgba(59,130,246,'+(q*2.2).toFixed(2)+')">'+Math.round(q*100)+'</td>';}).join('')+'</tr>').join('');
-  const S=L.streak,px=L.px,chiT=x=>x.valid?'χ²='+f(x.x,1)+', p='+f(x.p,3):'not valid (expected counts too small)';
-  const h=(t,b)=>'<div class="rounded-xl border border-tzx-border p-3"><div class="text-[11px] text-tzx-muted mb-1">'+t+'</div>'+b+'</div>';
-  return card('Details: '+s+(c?' · '+c.label:''),'<div class="grid md:grid-cols-2 gap-3 text-xs">'+
-   h('L1 Digit distribution ('+L.n+' ticks) · uniformity '+chiT(L.chi),bars(L.cnt,null,i=>cd&&cd.fm!=='RF'&&cd.test(i))+'<div class="font-mono">'+L.cnt.map((v,i)=>i+': '+pct(v/L.n)+' ('+f((v/L.n-.1)*100)+')').join(' · ')+'</div>')+
-   h('L2 Rolling frequency'+(c?' · '+c.label+' vs '+pct(c.base):''),roll?'<table class="w-full"><tr class="text-tzx-muted text-left"><td>Window</td><td>Hit rate</td><td>95% CI</td><td>vs base</td></tr>'+roll+'</table><div class="text-[10px] text-tzx-muted">Descriptive only; not treated as predictive.</div>':'Select a digit candidate.')+
-   h('L3 Transitions (row = previous digit, % next) · independence '+chiT(L.tchi),'<table class="font-mono text-[9px]">'+T+'</table>')+
-   h('L4 Streaks & clustering','<div>Longest same-digit run: '+Math.max(...Object.values(S.digit))+' · parity: '+Math.max(...Object.values(S.parity))+' · high/low: '+Math.max(...Object.values(S.hl))+'</div><div>Parity alternation rate '+pct(S.alt)+' (expected ~50%) · runs-test z '+f(S.runsZ)+'</div><div class="text-[10px] text-tzx-muted">No continuation or reversal is assumed.</div>')+
-   h('L5 Gaps (ticks since last seen)','<div class="font-mono">'+L.gap.map((g,i)=>i+': '+(g==null?'—':g)).join(' · ')+'</div><div class="text-[10px] text-tzx-muted">Descriptive. A long gap does not make a digit more likely.</div>')+
-   h('L6/L7 Price movement & regime ('+px.h+'-tick windows)','<div>Up '+px.up+' · Down '+px.dn+' · Flat '+px.fl+' of '+px.w+' · mean |Δ| '+f(px.mean,D.pip)+'</div><div>σ/tick last 100: '+f(px.s100,D.pip+2)+' · last 500: '+f(px.s500,D.pip+2)+' · ratio '+f(px.ratio)+' → '+px.regime+'</div>'+spark(D.prices)+'<div class="text-[10px] text-tzx-muted">Regime: EXPANSION if ratio &gt; 1.3, CONTRACTION if &lt; 0.77.</div>')+
-   (c&&c.p!=null?h('L8/L9/L10 Statistics for '+c.label,'<div>Hit '+c.k+'/'+c.n+' = '+pct(c.p)+' · baseline '+pct(c.base)+' · edge '+pct(c.edge)+' (95% CI '+pct(c.edgeCI[0])+' to '+pct(c.edgeCI[1])+')</div><div>z '+f(c.z)+' · p '+f(c.pv,4)+' · effect size h '+f(c.h2,3)+' · corrected threshold z≥'+f(c.zc)+'</div>'+(c.wf?'<div>Walk-forward (earlier window predicts next outcome) n='+c.wf.n+', z vs baseline '+f(c.wf.z)+'</div>':'')+'<div class="text-[10px] text-tzx-muted mt-1">Ensemble: none. Layers L1–L7 are descriptive; only the corrected edge test and the walk-forward test count as evidence, so no unvalidated component can inflate a score.</div>'):'')+'</div>');}
-function body(){const R=SC.res,any=R.some(r=>/EVIDENCE/.test(r.status)),P=perf(),dg=SC.diag;
-  let h='<div class="flex flex-wrap items-center gap-2 text-xs mb-3"><span class="px-2 py-1 rounded '+(SC.run?(SC.paused?'bg-amber-500/20 text-amber-300':'bg-sky-500/20 text-sky-300'):'bg-slate-600/20 text-slate-300')+'">'+(!Auth.ready()?'CONNECTING':SC.run?(SC.paused?'PAUSED':SC.busy?'SCANNING':'LIVE'):'STOPPED')+'</span><span class="text-tzx-muted">'+(SC.prog||'')+(SC.last?' Last full scan '+new Date(SC.last).toLocaleTimeString()+' ('+(dg.ms/1000).toFixed(1)+'s)':'')+'</span><span class="ml-auto">API <span class="'+(Auth.ready()?'text-emerald-400':'text-red-400')+'">● '+(Auth.ready()?'Live':'Offline')+'</span></span></div>';
-  const live=state.ticks[0];h+=card('Live data monitor (selected market '+state.market+')','<div class="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs font-mono"><div>Price '+(state.price||'—')+'</div><div>Last digit '+(state.price?state.lastDigit:'—')+'</div><div>Ticks buffered '+state.ticks.length+'</div><div>Tick rate '+(state.ticks.length>5?((Math.min(state.ticks.length,30)-1)/((state.ticks[0].t-state.ticks[Math.min(state.ticks.length,30)-1].t)/1000||1)).toFixed(2):'—')+'/s</div><div>Data age '+(live?((Date.now()-live.t)/1000).toFixed(1)+'s':'—')+'</div></div>');
-  h+='<div class="mt-3">'+card('Ranking',(R.length?(any?'':'<div class="text-sm text-amber-400 font-medium mb-1">NO VALIDATED ADVANTAGE FOUND</div><div class="text-xs text-tzx-muted mb-2">No candidate passed the corrected significance test. The rows below are ordered by adjusted evidence only and are not recommendations. A high baseline (e.g. Under 9 at 90%) is a natural probability, not an advantage.</div>')+
-    '<div class="overflow-x-auto"><table class="w-full text-xs"><thead class="text-tzx-muted text-left"><tr><th class="p-1">#</th><th>Market</th><th>Contract</th><th>Est. prob</th><th>Baseline</th><th>Edge (95% CI)</th><th>n</th><th>Raw z</th><th>Adj. (z/z*)</th><th>Walk-fwd z</th><th>Status</th><th>EV @ quote</th><th></th></tr></thead><tbody>'+R.slice(0,25).map((r,i)=>'<tr class="border-t border-tzx-border"><td class="p-1">'+(r.tie?'=':'')+(i+1)+'</td><td class="font-mono">'+r.sym+'</td><td>'+r.label+'</td><td>'+pct(r.p)+'</td><td>'+pct(r.base)+'</td><td>'+(r.edgeCI?pct(r.edge)+' ('+pct(r.edgeCI[0])+' / '+pct(r.edgeCI[1])+')':'—')+'</td><td>'+r.n+'</td><td>'+f(r.z)+'</td><td>'+f(r.zadj)+'</td><td>'+f(r.wf&&r.wf.z)+'</td><td><span class="px-1.5 py-0.5 rounded text-[10px] '+stc(r.status)+'" title="'+(r.why||'')+'">'+r.status+'</span></td><td>'+(r.q?(r.q.err?'n/a':'pay '+f(r.q.mult)+'x · base '+f(r.q.evBase,3)+' · obs* '+f(r.q.evObs,3)):'—')+'</td><td><button class="text-tzx-blue" onclick="DSE.view(\''+r.sym+'\',\''+r.id+'\')">Details</button></td></tr>').join('')+'</tbody></table></div><div class="text-[10px] text-tzx-muted mt-1">Showing 25 of '+R.length+'. Raw = edge z-score; Adjusted divides by the multiple-comparison threshold (≥1 means significant after correction). obs* = EV if the observed frequency were the true probability, which is unvalidated. Ties (=) mean z-scores within 1 of the group leader.</div>':'<div class="text-xs text-tzx-muted">Press Start to scan. Nothing is shown until real Deriv data has been analysed.</div>'))+'</div>';
-  const W=Object.values(SC.watch);h+='<div class="mt-3">'+card('Confirmation (fresh, non-overlapping observations only)',W.length?'<table class="w-full text-xs"><tr class="text-tzx-muted text-left"><td>Candidate</td><td>Fresh n</td><td>Hits</td><td>State</td><td>Checks (new n, z)</td><td>Reason</td></tr>'+W.slice(-8).map(w=>'<tr class="border-t border-tzx-border"><td class="p-1">'+w.sym+' '+w.label+'</td><td>'+w.n+'/500</td><td>'+w.k+'</td><td class="'+(w.state==='CONFIRMED'?'text-emerald-400':w.state==='COLLECTING'?'text-sky-300':'text-amber-400')+'">'+w.state+'</td><td>'+w.checks.map(c=>new Date(c.t).toLocaleTimeString()+' +'+c.newN+' z'+f(c.z)).join('; ')+'</td><td>'+(w.why||'expires 30 min after registration')+'</td></tr>').join('')+'</table><div class="text-[10px] text-tzx-muted mt-1">A candidate is pre-registered when flagged, then tested only on ticks that arrive afterwards (confirm: n≥500 and one-sided z≥1.645). Re-reading the same ticks never counts.</div>':'<div class="text-xs text-tzx-muted">Nothing to confirm: no candidate currently shows evidence.</div>')+'</div>';
-  const ms=Object.entries(SC.mk);h+='<div class="mt-3">'+card('Markets ('+ms.length+')',ms.length?'<div class="overflow-x-auto"><table class="w-full text-xs"><tr class="text-tzx-muted text-left"><td class="p-1">Market</td><td>Status</td><td>Ticks</td><td>Window</td><td>Rate</td><td>Age</td><td>Last tick</td><td>Price</td><td>Digit</td><td>Gaps/dups/bad</td><td></td></tr>'+ms.map(([s,m])=>'<tr class="border-t border-tzx-border"><td class="p-1 font-mono">'+s+'</td><td class="'+(m.status==='OK'?'text-emerald-400':'text-amber-400')+'">'+m.status+'</td><td>'+(m.ticks??'—')+'</td><td>'+(m.win!=null?f(m.win,0)+' min':'—')+'</td><td>'+(m.rate!=null?f(m.rate)+'/s':'—')+'</td><td>'+(m.age!=null?f(m.age,0)+'s':'—')+'</td><td>'+(m.lastEp?new Date(m.lastEp*1000).toLocaleTimeString():'—')+'</td><td>'+(m.price??'—')+'</td><td>'+(m.digit??'—')+'</td><td>'+(m.gaps!=null?m.gaps+'/'+m.dups+'/'+m.bad:'—')+'</td><td><button class="text-tzx-blue" onclick="DSE.mkv(\''+s+'\')">View</button></td></tr>').join('')+'</table></div>':'<div class="text-xs text-tzx-muted">No markets scanned yet.</div>')+'</div>';
-  h+='<div class="mt-3">'+detail()+'</div>';
-  h+='<div class="mt-3">'+card('Historical performance (research log '+VER+')','<div class="text-xs">Recorded '+P.total+' · resolved '+P.n+' · hit rate '+pct(P.hit)+' · Brier (scanner) '+f(P.brier,4)+' vs (baseline) '+f(P.base,4)+' · log loss '+f(P.ll,4)+'</div>'+(P.n<100?'<div class="text-xs text-amber-400 mt-1">Fewer than 100 resolved predictions: not enough to say whether the scanner beats its baseline.</div>':P.brier<P.base?'<div class="text-xs text-emerald-400 mt-1">Scanner Brier is lower than baseline on resolved records. Check significance before relying on it.</div>':'<div class="text-xs text-amber-400 mt-1">The scanner has not beaten its baseline on resolved predictions.</div>')+
-    '<div class="grid md:grid-cols-2 gap-3 text-xs mt-2">'+[['By market',P.market],['By contract',P.contract]].map(([t,a])=>'<div><b>'+t+'</b><table class="w-full"><tr class="text-tzx-muted"><td></td><td>n</td><td>Brier</td><td>Baseline</td></tr>'+(a.length?a.map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>'+f(x[2],4)+'</td><td>'+f(x[3],4)+'</td></tr>').join(''):'<tr><td class="text-tzx-muted">none</td></tr>')+'</table></div>').join('')+'</div><div class="text-[10px] text-tzx-muted mt-1">Records are appended before their outcome is known (the next fresh tick, or the next window for Rise/Fall) and never edited or deleted. Wins and losses count equally.</div>')+'</div>';
-  h+='<div class="mt-3">'+card('Diagnostics','<div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono"><div>Connection '+(Auth.ready()?'OK':'down')+'</div><div>Requests '+dg.req+'</div><div>Failed '+dg.fail+'</div><div>Last scan '+(dg.ms/1000).toFixed(1)+'s</div><div>Scan run #'+SC.scanId+'</div><div>Markets '+Object.values(SC.mk).filter(m=>m.status==='OK').length+'/'+dg.m+' OK</div><div>Watching '+Object.values(SC.watch).filter(w=>w.state==='COLLECTING').length+'</div><div>Log size '+SC.log.length+'</div></div>'+(dg.errs.length?'<div class="text-[11px] text-red-300 mt-2">Recent errors: '+dg.errs.join(' | ').replace(/</g,'&lt;')+'</div>':'')+'<div class="text-[10px] text-tzx-muted mt-2">Status labels: STRONG = edge passes multiple-comparison control AND earlier-window frequency predicted later outcomes; MODERATE = corrected edge only; WEAK = p&lt;0.05 uncorrected; NO VALIDATED EDGE = within random variation; UNVALIDATED MODEL = corrected edge but too few walk-forward points; INSUFFICIENT DATA / DATA STALE (&gt;30s) / INVALID CALCULATION as named. The scanner never places trades.</div>')+'</div>';return h;}
-function paint(){const b=el('dse-body');if(b&&state.currentPage==='scanner')b.innerHTML=body();const t=el('dse-toggle');if(t){t.textContent=SC.run?'Stop Scan':'Start Scan';t.className='px-4 py-2 rounded-lg text-sm '+(SC.run?'btn-red':'btn-green');}const p=el('dse-pause');if(p)p.textContent=SC.paused?'Resume':'Pause';}
-window.renderScanner=function(root){const so=(id,o,v,fn)=>'<select class="bg-tzx-panel border border-tzx-border rounded px-2 py-1.5 text-xs" onchange="'+fn+'">'+o.map(x=>'<option value="'+x[0]+'"'+(String(x[0])===String(v)?' selected':'')+'>'+x[1]+'</option>').join('')+'</select>';
-  root.innerHTML='<div class="mb-3"><h1 class="text-xl font-semibold">AI Deep Scanner</h1><p class="text-xs text-tzx-muted">Unified research scanner for Over 1–5, Under 9–5, Even/Odd, Rise/Fall and Matches/Differs. It reports observed frequencies against theoretical baselines and never invents confidence. Analysis only: it does not trade.</p></div>'+
-  card('Controls','<div class="flex flex-wrap gap-2 items-end text-xs"><div>Contracts<br>'+so('',[['ALL','All families'],['OU','Over / Under'],['EO','Even / Odd'],['RF','Rise / Fall'],['MD','Matches / Differs']],SC.fam,"DSE.set('fam',this.value)")+'</div><div>Sample (ticks)<br>'+so('',[[500,'500'],[1000,'1000'],[2000,'2000'],[5000,'5000']],SC.n,"DSE.set('n',+this.value)")+'</div><div>Rise/Fall ticks<br><input type="number" min="5" max="10" value="'+SC.dur+'" class="w-14 bg-tzx-panel border border-tzx-border rounded px-2 py-1.5" onchange="DSE.set(\'dur\',+this.value)"></div><div>Rolling windows<br><input class="w-32 bg-tzx-panel border border-tzx-border rounded px-2 py-1.5" value="'+SC.wins.join(',')+'" onchange="DSE.wins(this.value)"></div><label class="flex items-center gap-1"><input type="checkbox" '+(SC.auto?'checked':'')+' onchange="DSE.set(\'auto\',this.checked)"> Auto refresh ('+SC.every+'s)</label><label class="flex items-center gap-1"><input type="checkbox" '+(SC.all?'checked':'')+' onchange="DSE.set(\'all\',this.checked);DSE.rerender()"> All markets</label><button id="dse-toggle" onclick="DSE.toggle()"></button><button id="dse-pause" class="px-3 py-2 rounded-lg btn-blue" onclick="DSE.pause()">Pause</button><button class="px-3 py-2 rounded-lg btn-blue" onclick="DSE.refresh()">Refresh</button></div>'+(SC.all?'':'<div class="flex flex-wrap gap-2 mt-2 text-xs">'+state.markets.map(m=>'<label class="flex items-center gap-1"><input type="checkbox" '+(SC.on[m]?'checked':'')+' onchange="DSE.on(\''+m+'\',this.checked)">'+m+'</label>').join('')+'</div>'))+'<div id="dse-body" class="mt-3"></div>';paint();};
-function stopAll(m){state.scanner.running=false;state.scanner.status='IDLE';SC.scanId++;SC.busy=false;SC.run=false;SC.paused=false;clearInterval(SC.timer);SC.timer=null;SC.prog=m||'';paint();}
+async function runScan(){if(SC.busy||!SC.run||!Auth.ready())return;const id=++SC.scanId,q=digitMarkets();SC.busy=true;SC.done=0;SC.fail=0;SC.total=q.length;paint();
+  const w=async()=>{while(q.length&&SC.scanId===id&&SC.run){const s=q.shift();
+    try{const m=await DerivSend({ticks_history:s,style:'ticks',count:SC.n,end:'latest'});if(SC.scanId!==id)return;SC.raw[s]=prep(m,s);}catch(e){if(SC.scanId===id)SC.fail++;}
+    if(SC.scanId!==id)return;SC.done++;if(SC.done%4===0)paint();}};
+  await Promise.all([w(),w(),w()]);if(SC.scanId!==id)return;SC.busy=false;SC.last=Date.now();SC.run&&paint();}
+function stop(){SC.run=false;SC.scanId++;SC.busy=false;state.scanner.running=false;state.scanner.status='IDLE';paint();}
 window.toggleScanner=()=>DSE.toggle();
-window.DSE={set:(k,v)=>{SC[k]=v;if(['fam','n','dur'].includes(k)){SC.res=[];SC.watch={};if(SC.run){SC.scanId++;SC.busy=false;runScan();}}paint();},rerender:()=>renderScanner(el('main-content')),on:(m,v)=>{SC.on[m]=v;},
-  wins:s=>{const a=s.split(',').map(x=>+x.trim()).filter(x=>x>=5&&x<=2000);if(a.length)SC.wins=a;paint();},
-  toggle:()=>{if(SC.run){stopAll('Stopped');return;}if(!Auth.ready())return showToast('Connect to Deriv first','warn');if(!SC.all&&!mkList().length)return showToast('Select at least one market','warn');SC.run=true;SC.paused=false;state.scanner.running=true;runScan();clearInterval(SC.timer);SC.timer=setInterval(()=>{if(SC.run&&!SC.paused&&SC.auto)runScan();},SC.every*1000);paint();},
-  pause:()=>{if(!SC.run)return;SC.paused=!SC.paused;if(!SC.paused){SC.busy=false;runScan();}else{SC.scanId++;SC.busy=false;}paint();},
-  refresh:()=>{if(!SC.run)return showToast('Start the scan first','warn');SC.scanId++;SC.busy=false;SC.paused=false;runScan();},
-  view:(s,id)=>{SC.selM=s;SC.sel=id;paint();},mkv:s=>{SC.selM=s;SC.sel=null;paint();}};
-window.SCN={_f:{SC,evalCand,defs,prep,layers,zCrit,wil}};Object.defineProperty(window.SCN._f.SC,'last',{get:()=>SC._last,set:v=>{SC._last=v;},enumerable:true});
-const _rp=()=>{SC.log.length;};setInterval(()=>{if(state.currentPage==='scanner')paint();if(SC.run&&SC.res.length&&!SC.busy)recordPreds();},2000);
+window.DSE={
+  toggle(){if(SC.run)return stop();if(!Auth.ready())return showToast('Connect to Deriv first','warn');SC.run=true;state.scanner.running=true;state.scanner.status='SCANNING';runScan();},
+  set(k,v){SC[k]=v;paint();},
+  use(sym){const c=cards().find(x=>x.sym===sym);if(!c)return;const key=SC.fam.toLowerCase(),b=state[key],u=c.use;
+    state.market=sym;const mb=el('market-badge');if(mb)mb.textContent=sym;
+    if(SC.fam==='OU'){b.selectedDirection=u.dir;b.threshold=u.bar;b.recovery=true;b.recovering=false;}
+    else if(SC.fam==='MD'){b.selectedDirection=u.dir;b.digit=u.digit;}
+    else b.selectedDirection=u.dir;
+    const st=+b.stake||1;if(!b.maxLosses)b.maxLosses=c.guard;if(!b.stoploss)b.stoploss=+(st*5).toFixed(2);if(!b.takeProfit)b.takeProfit=+(st*3).toFixed(2);
+    showToast(short(sym)+' · '+c.pick+' selected, risk guards on','success');navigate(key);}};
+window.SCN={_f:{SC}};
+setInterval(()=>{if(SC.run&&!SC.busy&&state.currentPage==='scanner'&&SC.last&&Date.now()-SC.last>=SC.every*1000)runScan();if(state.currentPage==='scanner'){const s=el('dse-status');if(s)s.textContent=status();}},1000);
 })();
 </script>
 
