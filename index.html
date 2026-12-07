@@ -3351,7 +3351,7 @@ window.state = state;
 /* UNFIELD Deriv session: ONE auth manager for OAuth + PAT -> accounts -> OTP -> authenticated WebSocket. */
 (function(){
 const _d=x=>atob(x).split('').reverse().join('');
-const D={oauthAppId:_d('WHBCbE1RQjVlUTNhRDFOQlU4bDQz'),patAppId:_d('eVhUMnVPRzBtRXhxUkFQcDQ3QTMz'),redirect:'https://unfield.site',
+const D={oauthAppId:_d('WHBCbE1RQjVlUTNhRDFOQlU4bDQz'),patAppId:'33zRdB0myvPbhiJhfVEU0',redirect:'https://unfield.site',
  authUrl:'https://auth.deriv.com/oauth2/auth',tokenUrl:'https://auth.deriv.com/oauth2/token',api:'https://api.derivws.com/trading/v1/options'};
 const S={ws:null,rid:1,pend:new Map(),hb:null,retries:0,timer:null,tickSub:null,pocs:new Map(),inflight:0};
 const el=id=>document.getElementById(id);
@@ -4014,6 +4014,7 @@ const cards=()=>digitMarkets().map(s=>SC.raw[s]?analyse(SC.raw[s],SC.fam):null).
 /* ---- card UI ---- */
 const ICON={star:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
   plus:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>'};
+ICON.load='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>';
 const TONE={g:['#2bd4a0','rgba(43,212,160,.18)'],r:['#f0506e','rgba(240,80,110,.18)'],a:['#f5b942','rgba(245,185,66,.2)'],n:['#6b7a90','rgba(107,122,144,.16)']};
 const confCol=c=>c>=75?'#2bd4a0':c>=55?'#f5b942':'#f0506e',riskCol=r=>r==='LOW'?'#2bd4a0':r==='MED'?'#f5b942':'#f0506e';
 function badge(i){return i===0?['BEST','#f5b942','rgba(245,185,66,.1)','rgba(245,185,66,.45)',ICON.star]:i===1?['2ND','#9aa7bd','rgba(154,167,189,.08)','rgba(154,167,189,.35)',ICON.star]:['#'+(i+1),'#7a8aa3','rgba(122,138,163,.06)','rgba(122,138,163,.25)',''];}
@@ -4022,7 +4023,7 @@ function cardHTML(c,i){const[bl,bc,bg,bd,bi]=badge(i),rc=confCol(c.conf);
   const tick=t=>c.mode==='dots'?`<span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${TONE[t.k][0]}"></span>`:`<span class="inline-flex items-center justify-center w-[18px] h-[18px] rounded-md text-[10px] font-mono" style="background:${TONE[t.k][1]};color:${TONE[t.k][0]}">${t.l}</span>`;
   return `<div class="rounded-2xl p-4 border" style="background:linear-gradient(180deg,#16233a,#111b2e);border-color:rgba(100,130,180,.22)${c.stale?';opacity:.55':''}">
     <div class="flex items-center justify-between gap-2 mb-3">
-      <span class="font-mono font-semibold text-[15px]" style="color:#a78bfa">${short(c.sym)}</span>
+      <span class="inline-flex items-center gap-2"><span class="font-mono font-semibold text-[15px]" style="color:#a78bfa">${short(c.sym)}</span><button type="button" onclick="DSE.load('${c.sym}')" title="Load ${short(c.sym)} · ${c.pick} into the ${c.fam} bot" aria-label="Load market and contract into bot" class="inline-flex items-center justify-center w-6 h-6 rounded-md" style="color:#7dd3fc;background:rgba(125,211,252,.08);border:1px solid rgba(125,211,252,.35)">${ICON.load}</button></span>
       <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold" style="color:${bc};background:${bg};border:1px solid ${bd}">${bi}${bl}</span>
       <button type="button" onclick="DSE.use('${c.sym}')" title="Use in the ${c.fam} bot" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold" style="color:#2bd4a0;background:rgba(43,212,160,.08);border:1px solid rgba(43,212,160,.4)">${ICON.plus}${c.pick}</button>
     </div>
@@ -4064,6 +4065,16 @@ window.toggleScanner=()=>DSE.toggle();
 window.DSE={
   toggle(){if(SC.run)return stop();if(!Auth.ready())return showToast('Connect to Deriv first','warn');SC.run=true;state.scanner.running=true;state.scanner.status='SCANNING';runScan();},
   set(k,v){SC[k]=v;paint();},
+  /* Load icon: sends ONLY the market and contract (direction + barrier/digit) to the matching bot and opens it.
+     It does not touch stake, risk guards, recovery or any other setting, and it will not alter a bot that is running. */
+  load(sym){const c=cards().find(x=>x.sym===sym);if(!c)return showToast('Scanner just refreshed, tap the icon again','warn');
+    const key=SC.fam.toLowerCase(),b=state[key],u=c.use;if(!b)return;
+    if(b.autoRunning)return showToast('Stop the '+SC.fam+' bot first, then load a new market','warn');
+    state.market=sym;const mb=el('market-badge');if(mb)mb.textContent=sym;
+    if(SC.fam==='OU'){b.selectedDirection=u.dir;b.threshold=u.bar;}
+    else if(SC.fam==='MD'){b.selectedDirection=u.dir;b.digit=u.digit;}
+    else b.selectedDirection=u.dir;
+    showToast('Loaded '+short(sym)+' · '+c.pick+' into the bot','success');navigate(key);},
   use(sym){const c=cards().find(x=>x.sym===sym);if(!c)return;const key=SC.fam.toLowerCase(),b=state[key],u=c.use;
     state.market=sym;const mb=el('market-badge');if(mb)mb.textContent=sym;
     if(SC.fam==='OU'){b.selectedDirection=u.dir;b.threshold=u.bar;b.recovery=true;b.recovering=false;}
@@ -4241,6 +4252,209 @@ window.MCB={set:(k,v)=>{B.cfg[k]=v;if(k==='w1'||k==='w2'){B.rank=[];B.lastScan=0
     if(!Auth.ready())return showToast('Connect to Deriv first','warn');B.run=true;B.paused=false;B.state='SCANNING';B.msg='';B.sessPnL=0;B.cyclePnL=0;B.peak=0;B.dd=0;B.trades=0;B.wins=0;B.losses=0;B.consec=0;B.stage=0;B.coolUntil=0;B.errs=0;B.tradeLog=[];B.lastScan=0;B.recMarket=null;B.recSide=null;B.recTries=0;B.eoRank=[];B.eoScanning=false;paint();},
   pause:()=>{if(!B.run)return;B.paused=!B.paused;B.msg=B.paused?'Paused: no new purchases':'';if(!B.paused&&!B.contract)B.state='SCANNING';paint();},
   _f:{nextStage,momentum,parity,riskCheck,B,STAGES,onPOC}};
+})();
+</script>
+
+<script>
+/* COPY TRADING (Replicator). Ported from the Unified platform.
+   Trades that the MASTER account places from any bot (EO / OU / MD / RF / Premium) are replicated to client accounts.
+   Each client token goes through the same Deriv flow as the master: GET accounts -> POST otp -> pre-authorised WebSocket.
+   It is fully separate from the bots: it only OBSERVES outgoing {buy:1} requests of the master socket. The original
+   WebSocket.send always runs first and unchanged, and nothing here is able to alter or block a bot's own trade.
+   Settings, clients and the log live in memory (CP), so copying keeps working while you are on any other page. */
+(function(){
+const API='https://api.derivws.com/trading/v1/options',APP_ID='33zRdB0myvPbhiJhfVEU0'; /* same App ID the platform uses for token (PAT) login */
+const MAX_RECON=8,BASE_DELAY=2000,MAX_DELAY=32000,HEARTBEAT=28000,STAGGER=180;
+const CP={clients:[],active:false,stats:{trades:0,wins:0,losses:0,pnl:0},log:[],cfg:{mode:'mirror',mult:1,maxLoss:0,maxTrades:0,filter:'all'}};
+const el=id=>document.getElementById(id);
+const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const mask=t=>(!t||t.length<8)?'***':t.slice(0,4)+'…'+t.slice(-4);
+const COL={ok:'#2bd4a0',err:'#f0506e',warn:'#f5b942',info:'#7f90a9'};
+const toast=(m,t)=>{try{showToast(m,t);}catch(e){}};
+
+/* ---- painting (every function is a no-op while the Copy page is not on screen) ---- */
+function log(msg,cls){const d=new Date();CP.log.unshift({m:'['+d.toTimeString().slice(0,8)+'] '+msg,c:cls||'info'});if(CP.log.length>150)CP.log.pop();paintLog();}
+function paintLog(){const b=el('cp-log');if(!b)return;b.innerHTML=CP.log.length?CP.log.map(x=>'<div style="color:'+(COL[x.c]||COL.info)+'">'+esc(x.m)+'</div>').join(''):'<div style="color:'+COL.info+'">Copy trading engine ready — add client tokens to begin</div>';}
+function paintStats(){const s=CP.stats,tot=s.wins+s.losses,a=CP.clients.filter(c=>c.status==='connected').length;
+  const set=(id,v,col)=>{const e=el(id);if(e){e.textContent=v;if(col)e.style.color=col;}};
+  set('cp-client-count',CP.clients.length);set('cp-stat-active',a);set('cp-stat-trades',s.trades);set('cp-stat-wins',s.wins);set('cp-stat-losses',s.losses);
+  set('cp-stat-pnl',(s.pnl>=0?'+':'')+s.pnl.toFixed(2)+' USD',s.pnl>=0?COL.ok:COL.err);set('cp-stat-wr',tot?Math.round(s.wins/tot*100)+'%':'—');}
+function paintStatus(){const d=el('cp-status-dot'),t=el('cp-status-txt'),s=el('cp-btn-start'),p=el('cp-btn-stop'),m=el('cp-master');
+  if(d)d.className='inline-block w-2 h-2 rounded-full mr-1.5 '+(CP.active?'bg-tzx-green animate-pulse':'bg-slate-500');
+  if(t)t.textContent=CP.active?'Active — copying trades':'Idle — not copying';
+  if(s)s.style.display=CP.active?'none':'block';if(p)p.style.display=CP.active?'block':'none';
+  if(m){let id=null;try{id=Auth.session&&Auth.session.login_id;}catch(e){}m.textContent=id||'Master account';}}
+function paintClients(){const l=el('cp-client-list');if(!l)return;
+  if(!CP.clients.length){l.innerHTML='<div class="text-center text-xs text-tzx-muted py-8"><div class="text-2xl mb-1">👥</div>No clients added yet — enter a token above and click Add</div>';return;}
+  const lab={connected:'Connected',error:'Error',reconnecting:'Reconnecting…',waiting:'Waiting',idle:'Idle'},tone={ok:'#2bd4a0',err:'#f0506e',wait:'#f5b942'};
+  l.innerHTML=CP.clients.map((c,i)=>{const k=c.paused?'wait':c.status==='connected'?'ok':c.status==='error'?'err':'wait';
+    const sl=c.paused?'Paused':(lab[c.status]||'Idle')+(c.status==='reconnecting'&&c._ra>0?' ('+c._ra+'/'+MAX_RECON+')':'');
+    return '<div class="flex items-center gap-2 px-3 py-2 rounded-lg border border-tzx-border bg-tzx-panel/40 text-xs">'+
+      '<span class="font-mono flex-1 min-w-0 truncate" title="Client token (masked)">'+esc(c.masked)+(c.accountType?' <span class="text-tzx-muted">· '+esc(c.accountType)+'</span>':'')+'</span>'+
+      '<span class="font-semibold" style="color:'+tone[k]+'">'+esc(sl)+'</span>'+
+      '<span class="font-mono w-24 text-right" style="color:'+(c.pnl>=0?COL.ok:COL.err)+'">'+(c.pnl>=0?'+':'')+c.pnl.toFixed(2)+' USD</span>'+
+      '<button type="button" class="px-2 py-1 rounded-md border border-tzx-border text-tzx-textDim hover:border-tzx-green/50" title="'+(c.paused?'Resume copying to this client':'Pause copying to this client (stays connected)')+'" onclick="CPX.pause('+i+')">'+(c.paused?'▶':'⏸')+'</button>'+
+      '<button type="button" class="px-2 py-1 rounded-md border border-tzx-border text-tzx-red hover:border-tzx-red/60" title="Remove client" onclick="CPX.remove('+i+')">✕</button></div>';}).join('');}
+function paintAll(){paintStatus();paintClients();paintStats();paintLog();}
+
+/* ---- client connection lifecycle ---- */
+function teardown(c){if(c._rt){clearTimeout(c._rt);c._rt=null;}if(c._hb){clearInterval(c._hb);c._hb=null;}
+  if(c.ws){try{c.ws.onopen=c.ws.onmessage=c.ws.onerror=c.ws.onclose=null;c.ws.close(1000,'teardown');}catch(e){}c.ws=null;}}
+function heartbeat(c){if(c._hb)clearInterval(c._hb);c._hb=setInterval(()=>{if(c.ws&&c.ws.readyState===1){try{c.ws.send(JSON.stringify({ping:1}));}catch(e){}}else{clearInterval(c._hb);c._hb=null;}},HEARTBEAT);}
+function scheduleReconnect(c,why){
+  if(c._ra>=MAX_RECON){c.status='error';log('Giving up on '+c.masked+' after '+MAX_RECON+' attempts ('+why+')','err');paintClients();paintStats();return;}
+  c.status='reconnecting';c._ra=(c._ra||0)+1;
+  const delay=Math.round(Math.min(BASE_DELAY*Math.pow(1.8,c._ra-1)+Math.floor(Math.random()*1000),MAX_DELAY));
+  log('Reconnecting '+c.masked+' in '+Math.round(delay/1000)+'s (attempt '+c._ra+'/'+MAX_RECON+', '+why+')','warn');paintClients();
+  c._rt=setTimeout(()=>{if(CP.active&&c.status==='reconnecting')connect(c);},delay);}
+function fail(c,why){ /* bad / expired / revoked tokens will not fix themselves: stop at once instead of retrying */
+  if(/\(401\)|\(403\)|invalid/i.test(why||'')){c.status='error';log('Auth failed for '+c.masked+': '+why,'err');paintClients();paintStats();return;}
+  scheduleReconnect(c,why);}
+const jsonOf=r=>r.json().catch(()=>null).then(b=>({r,b}));
+const errOf=b=>(b&&b.errors&&b.errors[0]&&b.errors[0].message)?': '+b.errors[0].message:'';
+function connect(c){teardown(c);c.status='waiting';if(!c._ra)c._ra=0;if(!c._settled)c._settled={};paintClients();
+  const H={Authorization:'Bearer '+c.token,'Deriv-App-ID':APP_ID};
+  fetch(API+'/accounts',{method:'GET',headers:H}).then(jsonOf).then(({r,b})=>{
+    if(!r.ok)throw new Error('GET accounts failed ('+r.status+')'+errOf(b));
+    const a=(b&&Array.isArray(b.data))?b.data:[];if(!a.length)throw new Error('No Options trading accounts on this client token');
+    const ch=a.filter(x=>x.account_type==='real')[0]||a[0];c.accountId=ch.account_id;c.accountType=ch.account_type;
+    return fetch(API+'/accounts/'+encodeURIComponent(ch.account_id)+'/otp',{method:'POST',headers:H}).then(jsonOf);
+  }).then(({r,b})=>{
+    if(!r.ok)throw new Error('OTP request failed ('+r.status+')'+errOf(b));
+    const url=b&&b.data&&b.data.url;if(!url)throw new Error('OTP response did not include a WebSocket URL');
+    if(c.status!=='waiting')return; /* removed or stopped while the REST calls were in flight */
+    openSocket(c,url);
+  }).catch(e=>fail(c,e.message||String(e)));}
+function openSocket(c,url){
+  try{const ws=new WebSocket(url);ws.__cpClient=true;c.ws=ws; /* flag: the send-observer below must never re-copy a client's own order */
+    ws.onopen=()=>{c._ra=0;c.status='connected';log('Connected '+c.masked+(c.accountType?' ('+c.accountType+')':'')+' — OTP authenticated','ok');
+      try{ws.send(JSON.stringify({balance:1,subscribe:1}));}catch(e){}heartbeat(c);paintClients();paintStats();};
+    ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data);}catch(e){return;}if(m.msg_type==='pong')return;
+      if(m.msg_type==='balance'&&m.balance){c.currency=m.balance.currency;
+        if(!c._balLogged&&typeof m.balance.balance==='number'){c._balLogged=true;log(c.masked+' balance: '+m.balance.balance.toFixed(2)+' '+m.balance.currency,'info');}
+        paintClients();return;}
+      if(m.msg_type==='buy'){
+        if(m.error)log('Trade error on '+c.masked+': '+m.error.message,'err');
+        else{const id=m.buy.contract_id;c.trades++;CP.stats.trades++;log('Trade placed on '+c.masked+': contract #'+id,'ok');
+          if(ws.readyState===1){try{ws.send(JSON.stringify({proposal_open_contract:1,contract_id:id,subscribe:1}));}catch(e){}}}
+        paintStats();return;}
+      if(m.msg_type==='proposal_open_contract'){const p=m.proposal_open_contract;
+        if(p&&(p.status==='won'||p.status==='lost'||p.is_sold===1)){const k=String(p.contract_id);if(c._settled[k])return;c._settled[k]=true;
+          if(p.id&&ws.readyState===1){try{ws.send(JSON.stringify({forget:p.id}));}catch(e){}}
+          const profit=parseFloat(p.profit||0);c.pnl=+(c.pnl+profit).toFixed(2);CP.stats.pnl=+(CP.stats.pnl+profit).toFixed(2);
+          if(profit>0){c.wins++;CP.stats.wins++;}else{c.losses++;CP.stats.losses++;}
+          log((profit>0?'WIN':'LOSS')+' on '+c.masked+': '+(profit>=0?'+':'')+profit.toFixed(2)+' USD',profit>0?'ok':'err');paintClients();paintStats();}}};
+    ws.onerror=()=>log('WS error on '+c.masked,'err');
+    ws.onclose=e=>{if(c._hb){clearInterval(c._hb);c._hb=null;}c.ws=null;if(!CP.active||c.status==='error')return;scheduleReconnect(c,'code:'+e.code);};
+  }catch(e){fail(c,e.message||String(e));}}
+
+/* ---- replication ---- */
+function replicate(p){if(!CP.active||!CP.clients.length)return;
+  const f=CP.cfg,pr=p.parameters||{},ct=String(pr.contract_type||'');
+  /* Multiplier (CFD) trades stay open until closed, and closing is not mirrored, so they are never copied. */
+  if(pr.multiplier!=null||/^MULT/i.test(ct)){log('Skipped copy — '+ct+' is a multiplier (CFD) trade; closing is not mirrored','warn');return;}
+  if(f.filter==='digit'&&!/^DIGIT/i.test(ct)){log('Skipped copy — '+ct+' is not a digit contract (filter: Digit Contracts Only)','warn');return;}
+  if(f.filter==='risefall'&&!/^(CALL|PUT)$/i.test(ct)){log('Skipped copy — '+ct+' is not Rise/Fall (filter: Rise/Fall Only)','warn');return;}
+  const mult=+f.mult||1,maxLoss=+f.maxLoss||0,maxTrades=parseInt(f.maxTrades)||0;
+  CP.clients.forEach(c=>{
+    if(c.paused)return;if(c.status!=='connected'||!c.ws||c.ws.readyState!==1)return;
+    if(maxLoss>0&&c.pnl<0&&Math.abs(c.pnl)>=maxLoss){log('Max loss reached on '+c.masked+' — skipping','warn');return;}
+    if(maxTrades>0&&c.trades>=maxTrades){log('Max trades reached on '+c.masked+' — skipping','warn');return;}
+    const q=JSON.parse(JSON.stringify(p));delete q.req_id;
+    if(f.mode==='multiplier'&&q.parameters&&q.parameters.amount){q.parameters.amount=+(q.parameters.amount*mult).toFixed(2);q.price=q.parameters.amount;}
+    else if(f.mode==='fixed'&&q.parameters){q.parameters.amount=+mult.toFixed(2);q.price=q.parameters.amount;}
+    if(c.currency&&q.parameters)q.parameters.currency=c.currency; /* a client account may use a different currency than the master */
+    try{c.ws.send(JSON.stringify(q));}catch(e){log('Send error on '+c.masked+': '+(e.message||e),'err');}});}
+
+/* Observer: sees every outgoing master {buy:1,...} request. The original send runs FIRST; any error it throws passes through untouched. */
+if(!WebSocket.prototype.__cpHooked){const _send=WebSocket.prototype.send;
+  WebSocket.prototype.send=function(data){const r=_send.apply(this,arguments);
+    try{if(CP.active&&!this.__cpClient&&typeof data==='string'&&data.charAt(0)==='{'&&data.indexOf('"buy":')>-1){const p=JSON.parse(data);
+      if(p&&p.buy===1&&p.parameters)queueMicrotask(()=>{try{replicate(p);}catch(e){}});}}catch(e){}
+    return r;};
+  WebSocket.prototype.__cpHooked=true;}
+
+/* ---- actions ---- */
+function addClient(){const inp=el('cp-token-inp'),er=el('cp-token-err');if(!inp)return;const tok=inp.value.trim();
+  if(!tok){if(er)er.textContent='Please enter a client token.';return;}
+  if(CP.clients.some(c=>c.token===tok)){if(er)er.textContent='This token is already added.';return;}
+  if(er)er.textContent='';
+  const c={token:tok,masked:mask(tok),status:'idle',paused:false,ws:null,pnl:0,trades:0,wins:0,losses:0,_ra:0,_rt:null,_hb:null,_settled:{}};
+  CP.clients.push(c);inp.value='';log('Client added: '+c.masked,'info');paintClients();paintStats();
+  if(CP.active)connect(c);}
+function removeClient(i){const c=CP.clients[i];if(!c)return;teardown(c);log('Client removed: '+c.masked,'warn');CP.clients.splice(i,1);paintClients();paintStats();}
+function togglePause(i){const c=CP.clients[i];if(!c)return;c.paused=!c.paused;log((c.paused?'Paused':'Resumed')+' copying to '+c.masked,c.paused?'warn':'ok');paintClients();}
+function start(){if(!CP.clients.length){const er=el('cp-token-err');if(er)er.textContent='Add at least one client token first.';return;}
+  CP.active=true;paintStatus();
+  CP.clients.forEach((c,i)=>{c._ra=0;c._settled={};setTimeout(()=>{if(CP.active)connect(c);},i*STAGGER);}); /* staggered so many clients do not trip Deriv's rate limit */
+  log('Copy Trading STARTED — replicating to '+CP.clients.length+' client(s)','ok');paintStats();}
+function stop(){CP.active=false;CP.clients.forEach(c=>{teardown(c);c.status='idle';});paintAll();log('Copy Trading STOPPED','warn');}
+function sync(){if(!CP.clients.length){log('No clients to sync.','warn');return;}if(!CP.active){log('Start copy trading first before syncing.','warn');return;}
+  let n=0;CP.clients.forEach(c=>{if(!(c.ws&&c.ws.readyState<=1)){c._ra=0;const slot=n++;setTimeout(()=>{if(CP.active)connect(c);},slot*STAGGER);}});
+  log('Sync: reconnecting '+n+' client(s), '+(CP.clients.length-n)+' already live','info');paintClients();}
+window.CPX={add:addClient,remove:removeClient,pause:togglePause,start,stop,sync,
+  clearLog:()=>{CP.log=[];log('Log cleared','info');},
+  cfg:(k,v)=>{if(k==='mode'||k==='filter')CP.cfg[k]=v;else CP.cfg[k]=Math.max(0,+v||0);},
+  _f:{CP,replicate}};
+
+/* ---- the Copy Trade page ---- */
+window.renderCopy=function(root){const c=CP.cfg,
+  opt=(v,l,cur)=>'<option value="'+v+'"'+(v===cur?' selected':'')+'>'+l+'</option>',
+  fld='w-full mt-0.5 bg-tzx-panel border border-tzx-border rounded-lg px-2 py-1.5 text-xs font-mono outline-none focus:border-tzx-green',
+  lbl='block text-[10px] text-tzx-muted uppercase mt-2',sec='text-[10px] text-tzx-green uppercase tracking-wider font-semibold mt-3 mb-1',
+  box='glass rounded-xl border border-tzx-border p-4',
+  stat=(id,l,col,span)=>'<div class="rounded-lg border border-tzx-border bg-tzx-panel/40 p-2 text-center'+(span?' col-span-2':'')+'"><div class="text-[9px] text-tzx-muted uppercase">'+l+'</div><div id="'+id+'" class="font-mono text-sm font-semibold" style="color:'+col+'">0</div></div>';
+  root.innerHTML=`
+  <div class="mb-4"><h1 class="text-xl font-semibold">Copy Trading</h1><p class="text-xs text-tzx-muted mt-0.5">Trades you place from any bot are replicated to your clients' accounts.</p></div>
+  <div class="max-w-4xl space-y-3">
+    <div class="${box}">
+      <div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-semibold">📡 Add Tokens to Replicator</h3><span class="text-[10px] px-2 py-0.5 rounded-full bg-tzx-green/15 text-tzx-green border border-tzx-green/30">Live Copy</span></div>
+      <div class="${sec}">Client API Tokens</div>
+      <div class="flex gap-2">
+        <input id="cp-token-inp" type="password" autocomplete="off" placeholder="Enter Client token" onkeyup="if(event.key==='Enter')CPX.add()" class="flex-1 min-w-0 bg-tzx-panel border border-tzx-border rounded-lg px-3 py-2 text-xs font-mono outline-none focus:border-tzx-green">
+        <button type="button" onclick="CPX.add()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-tzx-green text-black">Add</button>
+        <button type="button" onclick="CPX.sync()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-tzx-panel border border-tzx-border text-tzx-textDim hover:border-tzx-green/50">⟳ Sync</button>
+      </div>
+      <div id="cp-token-err" class="text-[11px] min-h-[1rem] mt-1" style="color:#f0506e"></div>
+      <button id="cp-btn-start" type="button" onclick="CPX.start()" class="w-full py-3 rounded-xl text-sm font-bold bg-tzx-green text-black mt-1">▶ Start Copy Trading</button>
+      <button id="cp-btn-stop" type="button" onclick="CPX.stop()" class="w-full py-3 rounded-xl text-sm font-bold bg-red-500/80 text-white mt-1" style="display:none">■ Stop Copy Trading</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-tzx-textDim my-3">
+        <span>Total Clients added: <b id="cp-client-count" class="text-tzx-cyan font-mono">0</b></span>
+        <span><span id="cp-status-dot" class="inline-block w-2 h-2 rounded-full mr-1.5 bg-slate-500"></span><span id="cp-status-txt">Idle — not copying</span></span>
+        <span>Replicating from: <b id="cp-master" class="font-mono">Master account</b></span>
+      </div>
+      <div id="cp-client-list" class="space-y-1.5"></div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div class="${box}">
+        <h3 class="text-sm font-semibold">⚙️ Copy Settings</h3>
+        <div class="${sec}">Trade Replication</div>
+        <label class="${lbl}" style="margin-top:0">Copy Mode</label>
+        <select class="${fld}" onchange="CPX.cfg('mode',this.value)">${opt('mirror','Mirror Exact (same stake)',c.mode)}${opt('multiplier','Stake Multiplier',c.mode)}${opt('fixed','Fixed Stake per Client',c.mode)}</select>
+        <label class="${lbl}">Stake Multiplier / Fixed Stake (USD)</label>
+        <input type="number" min="0.01" step="0.01" value="${c.mult}" class="${fld}" onchange="CPX.cfg('mult',this.value)">
+        <div class="${sec}">Risk Controls</div>
+        <label class="${lbl}" style="margin-top:0">Max Loss per Client (USD, 0 = unlimited)</label>
+        <input type="number" min="0" step="0.01" value="${c.maxLoss}" class="${fld}" onchange="CPX.cfg('maxLoss',this.value)">
+        <label class="${lbl}">Max Trades per Session (0 = unlimited)</label>
+        <input type="number" min="0" step="1" value="${c.maxTrades}" class="${fld}" onchange="CPX.cfg('maxTrades',this.value)">
+        <div class="${sec}">Sync Options</div>
+        <label class="${lbl}" style="margin-top:0">Copy Contract Types</label>
+        <select class="${fld}" onchange="CPX.cfg('filter',this.value)">${opt('all','All Contracts',c.filter)}${opt('digit','Digit Contracts Only',c.filter)}${opt('risefall','Rise/Fall Only',c.filter)}</select>
+      </div>
+      <div class="${box}">
+        <h3 class="text-sm font-semibold mb-2">📊 Replication Stats</h3>
+        <div class="grid grid-cols-2 gap-2">
+          ${stat('cp-stat-active','Active Clients','#22d3ee')}${stat('cp-stat-trades','Trades Copied','#e2e8f0')}${stat('cp-stat-wins','Total Wins','#2bd4a0')}${stat('cp-stat-losses','Total Losses','#f0506e')}${stat('cp-stat-pnl','Combined P&amp;L (USD)','#2bd4a0',1)}${stat('cp-stat-wr','Win Rate','#f5b942',1)}
+        </div>
+        <div class="${sec}">Replication Log</div>
+        <div id="cp-log" class="h-44 overflow-y-auto rounded-lg border border-tzx-border bg-black/30 p-2 font-mono text-[10px] leading-relaxed"></div>
+        <button type="button" onclick="CPX.clearLog()" class="mt-2 px-3 py-1 rounded-lg text-[11px] bg-tzx-panel border border-tzx-border text-tzx-textDim hover:border-tzx-green/50">✕ Clear Log</button>
+      </div>
+    </div>
+    <p class="text-[10px] text-tzx-muted leading-relaxed">Every trade your bots place is copied as it is sent. Multiplier (CFD) trades are not copied. A client connects to their real account if they have one. Any trade can lose, so test with demo accounts first.</p>
+  </div>`;
+  paintAll();};
 })();
 </script>
 
