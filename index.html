@@ -4416,7 +4416,7 @@ window.renderCopy=function(root){const c=CP.cfg,
       <div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-semibold">📡 Add Tokens to Replicator</h3><span class="text-[10px] px-2 py-0.5 rounded-full bg-tzx-green/15 text-tzx-green border border-tzx-green/30">Live Copy</span></div>
       <div class="${sec}">Client API Tokens</div>
       <div class="flex gap-2">
-        <input id="cp-token-inp" type="password" name="cp-client-token" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="Enter Client token" onkeyup="if(event.key==='Enter')CPX.add()" class="flex-1 min-w-0 bg-tzx-panel border border-tzx-border rounded-lg px-3 py-2 text-xs font-mono outline-none focus:border-tzx-green">
+        <input id="cp-token-inp" type="text" name="cp-client-pat" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" style="-webkit-text-security:disc;text-security:disc" placeholder="Enter Client token" onkeyup="if(event.key==='Enter')CPX.add()" class="flex-1 min-w-0 bg-tzx-panel border border-tzx-border rounded-lg px-3 py-2 text-xs font-mono outline-none focus:border-tzx-green">
         <button type="button" onclick="CPX.add()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-tzx-green text-black">Add</button>
         <button type="button" onclick="CPX.sync()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-tzx-panel border border-tzx-border text-tzx-textDim hover:border-tzx-green/50">⟳ Sync</button>
       </div>
@@ -4426,7 +4426,7 @@ window.renderCopy=function(root){const c=CP.cfg,
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-tzx-textDim my-3">
         <span>Total Clients added: <b id="cp-client-count" class="text-tzx-cyan font-mono">0</b></span>
         <span><span id="cp-status-dot" class="inline-block w-2 h-2 rounded-full mr-1.5 bg-slate-500"></span><span id="cp-status-txt">Idle — not copying</span></span>
-        <span>Replicating from: <b id="cp-master" class="font-mono">Master account</b></span>
+        <span>Your account (trades copied from it): <b id="cp-master" class="font-mono">Master account</b></span>
       </div>
       <div id="cp-client-list" class="space-y-1.5"></div>
     </div>
