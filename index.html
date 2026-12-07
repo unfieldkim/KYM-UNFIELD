@@ -4290,7 +4290,7 @@ function paintClients(){const l=el('cp-client-list');if(!l)return;
   l.innerHTML=CP.clients.map((c,i)=>{const k=c.paused?'wait':c.status==='connected'?'ok':c.status==='error'?'err':'wait';
     const sl=c.paused?'Paused':(lab[c.status]||'Idle')+(c.status==='reconnecting'&&c._ra>0?' ('+c._ra+'/'+MAX_RECON+')':'');
     return '<div class="flex items-center gap-2 px-3 py-2 rounded-lg border border-tzx-border bg-tzx-panel/40 text-xs">'+
-      '<span class="font-mono flex-1 min-w-0 truncate" title="Client token (masked)">'+esc(c.masked)+(c.accountType?' <span class="text-tzx-muted">· '+esc(c.accountType)+'</span>':'')+'</span>'+
+      '<span class="font-mono flex-1 min-w-0 truncate" title="Client token (masked)">'+esc(c.masked)+(c.accountType?' <span class="text-tzx-muted">· '+esc(c.accountType)+'</span>':'')+(c.sameUser?' <span style="color:#f5b942">· your own login</span>':'')+'</span>'+
       '<span class="font-semibold" style="color:'+tone[k]+'">'+esc(sl)+'</span>'+
       '<span class="font-mono w-24 text-right" style="color:'+(c.pnl>=0?COL.ok:COL.err)+'">'+(c.pnl>=0?'+':'')+c.pnl.toFixed(2)+' USD</span>'+
       '<button type="button" class="px-2 py-1 rounded-md border border-tzx-border text-tzx-textDim hover:border-tzx-green/50" title="'+(c.paused?'Resume copying to this client':'Pause copying to this client (stays connected)')+'" onclick="CPX.pause('+i+')">'+(c.paused?'▶':'⏸')+'</button>'+
@@ -4307,8 +4307,8 @@ function scheduleReconnect(c,why){
   const delay=Math.round(Math.min(BASE_DELAY*Math.pow(1.8,c._ra-1)+Math.floor(Math.random()*1000),MAX_DELAY));
   log('Reconnecting '+c.masked+' in '+Math.round(delay/1000)+'s (attempt '+c._ra+'/'+MAX_RECON+', '+why+')','warn');paintClients();
   c._rt=setTimeout(()=>{if(CP.active&&c.status==='reconnecting')connect(c);},delay);}
-function fail(c,why){ /* bad / expired / revoked tokens will not fix themselves: stop at once instead of retrying */
-  if(/\(401\)|\(403\)|invalid/i.test(why||'')){c.status='error';log('Auth failed for '+c.masked+': '+why,'err');paintClients();paintStats();return;}
+function fail(c,why,fatal){ /* bad / expired / revoked tokens will not fix themselves: stop at once instead of retrying */
+  if(fatal||/\(401\)|\(403\)|invalid/i.test(why||'')){c.status='error';log('Auth failed for '+c.masked+': '+why,'err');paintClients();paintStats();return;}
   scheduleReconnect(c,why);}
 const jsonOf=r=>r.json().catch(()=>null).then(b=>({r,b}));
 const errOf=b=>(b&&b.errors&&b.errors[0]&&b.errors[0].message)?': '+b.errors[0].message:'';
@@ -4318,13 +4318,16 @@ function connect(c){teardown(c);c.status='waiting';if(!c._ra)c._ra=0;if(!c._sett
     if(!r.ok)throw new Error('GET accounts failed ('+r.status+')'+errOf(b));
     const a=(b&&Array.isArray(b.data))?b.data:[];if(!a.length)throw new Error('No Options trading accounts on this client token');
     const ch=a.filter(x=>x.account_type==='real')[0]||a[0];c.accountId=ch.account_id;c.accountType=ch.account_type;
+    let mine=[],sel=null;try{mine=(Auth.session.account_list||[]).map(x=>x.account_id);sel=Auth.session.selected_account;}catch(e){}
+    if(a.some(x=>mine.indexOf(x.account_id)>-1)){c.sameUser=true;log('Heads up: '+c.masked+' belongs to the same Deriv user as the login on this site, so these are your own accounts, not a separate client','warn');}
+    if(ch.account_id===sel){const e=new Error('This client resolves to the account you are logged in with ('+sel+'). Copying to it would only double your own trades');e.fatal=true;throw e;}
     return fetch(API+'/accounts/'+encodeURIComponent(ch.account_id)+'/otp',{method:'POST',headers:H}).then(jsonOf);
   }).then(({r,b})=>{
     if(!r.ok)throw new Error('OTP request failed ('+r.status+')'+errOf(b));
     const url=b&&b.data&&b.data.url;if(!url)throw new Error('OTP response did not include a WebSocket URL');
     if(c.status!=='waiting')return; /* removed or stopped while the REST calls were in flight */
     openSocket(c,url);
-  }).catch(e=>fail(c,e.message||String(e)));}
+  }).catch(e=>fail(c,e.message||String(e),e.fatal));}
 function openSocket(c,url){
   try{const ws=new WebSocket(url);ws.__cpClient=true;c.ws=ws; /* flag: the send-observer below must never re-copy a client's own order */
     ws.onopen=()=>{c._ra=0;c.status='connected';log('Connected '+c.masked+(c.accountType?' ('+c.accountType+')':'')+' — OTP authenticated','ok');
@@ -4377,6 +4380,8 @@ if(!WebSocket.prototype.__cpHooked){const _send=WebSocket.prototype.send;
 /* ---- actions ---- */
 function addClient(){const inp=el('cp-token-inp'),er=el('cp-token-err');if(!inp)return;const tok=inp.value.trim();
   if(!tok){if(er)er.textContent='Please enter a client token.';return;}
+  let mt=null;try{mt=Auth.session&&Auth.session.access_token;}catch(e){}
+  if(mt&&tok===mt){if(er)er.textContent='That is the token you are logged in with. Paste the client\'s own token.';inp.value='';return;}
   if(CP.clients.some(c=>c.token===tok)){if(er)er.textContent='This token is already added.';return;}
   if(er)er.textContent='';
   const c={token:tok,masked:mask(tok),status:'idle',paused:false,ws:null,pnl:0,trades:0,wins:0,losses:0,_ra:0,_rt:null,_hb:null,_settled:{}};
@@ -4411,7 +4416,7 @@ window.renderCopy=function(root){const c=CP.cfg,
       <div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-semibold">📡 Add Tokens to Replicator</h3><span class="text-[10px] px-2 py-0.5 rounded-full bg-tzx-green/15 text-tzx-green border border-tzx-green/30">Live Copy</span></div>
       <div class="${sec}">Client API Tokens</div>
       <div class="flex gap-2">
-        <input id="cp-token-inp" type="password" autocomplete="off" placeholder="Enter Client token" onkeyup="if(event.key==='Enter')CPX.add()" class="flex-1 min-w-0 bg-tzx-panel border border-tzx-border rounded-lg px-3 py-2 text-xs font-mono outline-none focus:border-tzx-green">
+        <input id="cp-token-inp" type="password" name="cp-client-token" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="Enter Client token" onkeyup="if(event.key==='Enter')CPX.add()" class="flex-1 min-w-0 bg-tzx-panel border border-tzx-border rounded-lg px-3 py-2 text-xs font-mono outline-none focus:border-tzx-green">
         <button type="button" onclick="CPX.add()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-tzx-green text-black">Add</button>
         <button type="button" onclick="CPX.sync()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-tzx-panel border border-tzx-border text-tzx-textDim hover:border-tzx-green/50">⟳ Sync</button>
       </div>
