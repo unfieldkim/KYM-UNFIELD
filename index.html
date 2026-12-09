@@ -3405,6 +3405,7 @@ function pushTick(q,pip){
   state.digits.unshift(d);if(state.digits.length>5000)state.digits.pop();
   state.ticks.unshift({t:Date.now(),p:q,d});if(state.ticks.length>300)state.ticks.pop();scheduleLive();}
 function handle(m){
+  if(m.msg_type==='proposal'&&window.TZXOnProposal){try{window.TZXOnProposal(m);}catch(e){}}
   if(m.msg_type==='tick'&&m.tick.symbol===state.market)pushTick(m.tick.quote,m.tick.pip_size);
   else if(m.msg_type==='history'&&m.echo_req?.ticks_history===state.market&&m.echo_req.subscribe){ /* only the live-subscription history feeds the digit buffer; analyzer/scanner history pulls must not overwrite it */
     const pr=m.history.prices,pip=m.pip_size??state.pip??2;state.pip=pip;state.digits=[];state.ticks=[];
@@ -4082,7 +4083,7 @@ window.DSE={
     else b.selectedDirection=u.dir;
     const st=+b.stake||1;if(!b.maxLosses)b.maxLosses=c.guard;if(!b.stoploss)b.stoploss=+(st*5).toFixed(2);if(!b.takeProfit)b.takeProfit=+(st*3).toFixed(2);
     showToast(short(sym)+' · '+c.pick+' selected, risk guards on','success');navigate(key);}};
-window.SCN={_f:{SC}};
+window.SCN={_f:{SC},cards,analyse,scan:runScan};
 setInterval(()=>{if(SC.run&&!SC.busy&&state.currentPage==='scanner'&&SC.last&&Date.now()-SC.last>=SC.every*1000)runScan();if(state.currentPage==='scanner'){const s=el('dse-status');if(s)s.textContent=status();}},1000);
 })();
 </script>
@@ -4252,6 +4253,132 @@ window.MCB={set:(k,v)=>{B.cfg[k]=v;if(k==='w1'||k==='w2'){B.rank=[];B.lastScan=0
     if(!Auth.ready())return showToast('Connect to Deriv first','warn');B.run=true;B.paused=false;B.state='SCANNING';B.msg='';B.sessPnL=0;B.cyclePnL=0;B.peak=0;B.dd=0;B.trades=0;B.wins=0;B.losses=0;B.consec=0;B.stage=0;B.coolUntil=0;B.errs=0;B.tradeLog=[];B.lastScan=0;B.recMarket=null;B.recSide=null;B.recTries=0;B.eoRank=[];B.eoScanning=false;paint();},
   pause:()=>{if(!B.run)return;B.paused=!B.paused;B.msg=B.paused?'Paused: no new purchases':'';if(!B.paused&&!B.contract)B.state='SCANNING';paint();},
   _f:{nextStage,momentum,parity,riskCheck,B,STAGES,onPOC}};
+})();
+</script>
+
+<script>
+/* SIGNAL EXECUTION PIPELINE (SX): turns AI Deep Scanner signals into orders. Off until you press Start.
+   socket already open -> live re-check of the signal -> proposal -> buy at once -> contract id -> subscribe -> wait for resolution -> cooldown -> next signal.
+   The buy is still {buy:1,price,parameters}, so Copy Trading mirrors these orders exactly like bot orders. */
+(function(){
+if(!window.SCN||!window.DerivSend)return;
+const el=id=>document.getElementById(id),SC=()=>SCN._f.SC,now=()=>performance.now(),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const CTM={Even:'DIGITEVEN',Odd:'DIGITODD',Over:'DIGITOVER',Under:'DIGITUNDER',Differ:'DIGITDIFF',Match:'DIGITMATCH',Rise:'CALL',Fall:'PUT'};
+const st=()=>Math.min(X.mart&&X.cs?X.cs:X.stake,state.settings.maxStake);
+const X={on:false,recov:true,recTries:3,inRec:false,recN:0,mart:false,martMult:2,cs:0,stage:'IDLE',msg:'',stake:1,minConf:75,dur:1,maxTrades:20,maxLoss:5,maxConsec:3,cool:1500,proposal:true,pfail:0,errs:0,
+  trades:0,wins:0,losses:0,consec:0,pnl:0,cur:null,busy:false,coolUntil:0,log:[]};
+const anyBot=()=>['eo','ou','md','rf'].some(k=>state[k]&&state[k].autoRunning)||!!(window.MCB&&MCB._f&&MCB._f.B.run);
+function gates(){if(state.risk.locked)return'Daily loss lock is active';if(X.trades>=X.maxTrades&&!X.inRec)return'Max trades reached ('+X.maxTrades+')';
+  if(X.pnl<=-X.maxLoss)return'Session loss limit reached';if(X.consec>=X.maxConsec)return'Max consecutive losses reached';
+  if(st()>state.settings.maxStake)return'Stake is above your max stake setting';if(st()>state.balance)return'Insufficient balance';
+  if(X.mart&&X.maxLoss>0&&X.pnl-st()<-X.maxLoss)return'Next martingale stake would exceed the loss limit';return null;}
+function finish(msg){disarm();X.on=false;X.inRec=false;X.stage='IDLE';X.msg=msg;showToast(msg,'success');paint();}
+function halt(why){disarm();X.inRec=false;X.on=false;X.stage='STOPPED';X.msg=why;showToast('Signal execution stopped: '+why,'error');paint();}
+/* the live tick stream (state.market) rebuilt in the scanner's input shape, oldest first */
+function liveD(){const T=state.ticks.slice(0,1000).reverse();if(T.length<300||!state.digits.length)return null;
+  return{sym:state.market,pip:state.pip||2,eps:T.map(x=>x.t/1000),prices:T.map(x=>x.p),digits:state.digits.slice(0,1000).reverse(),lastEp:T[T.length-1].t/1000};}
+/* best signal now: the live stream beats the scan snapshot; staying on the current market avoids a stream switch unless another is clearly stronger */
+function best(){const s=SC();let L=SCN.cards().filter(c=>!c.stale&&c.risk!=='HIGH'&&c.conf>=X.minConf);
+  const D=liveD(),a=D&&SCN.analyse(D,s.fam);
+  if(a&&!a.stale&&a.risk!=='HIGH'&&a.conf>=X.minConf){L=L.filter(c=>c.sym!==a.sym);L.unshift(a);}
+  L.sort((x,y)=>y.conf-x.conf);const cur=L.find(c=>c.sym===state.market);return cur&&(cur.conf>=L[0].conf-8)?cur:(L[0]||null);}
+async function streamReady(sym){const t0=Date.now();while(Date.now()-t0<8000){if(!X.on)return false;
+  if(state.market===sym&&state.digits.length>=400&&state.ticks[0]&&Date.now()-state.ticks[0].t<5000)return true;await wait(100);}return false;}
+async function fire(c){X.busy=true;const T={sig:now()};
+  try{const g=gates();if(g)return halt(g);
+    if(state.market!==c.sym){X.stage='SWITCHING';state.market=c.sym;const mb=el('market-badge');if(mb)mb.textContent=c.sym;
+      if(!await streamReady(c.sym)){X.msg='No live ticks for '+c.sym+' yet, skipped';return;}T.sig=now();}
+    X.stage='CHECKING';const D=liveD(),a=D&&SCN.analyse(D,SC().fam);
+    if(!a||a.stale||a.conf<X.minConf||a.pick!==c.pick){X.msg='Signal faded on live ticks, waiting for the next one';return;}
+    const u=a.use,params=pm(c.sym,u),key=JSON.stringify(params),ar=armed&&armed.key===key&&armed.p&&Date.now()-armed.p.t<8000?armed.p:null;
+    if(!ar&&X.proposal){X.stage='PROPOSAL';T.p0=now();
+      try{const pr=await DerivSend(Object.assign({proposal:1},params),2500);T.p1=now();X.pfail=0;
+        if(Number(pr.proposal.ask_price)>st()*1.02+0.005){X.msg='Proposal price '+pr.proposal.ask_price+' is above your stake, skipped';return;}}
+      catch(e){X.pfail++;X.msg='Proposal failed ('+(e.message||e)+'), signal skipped';if(X.pfail>=2){X.proposal=false;X.msg+=' · fast mode on (buy without proposal)';}return;}
+      if(!X.on||!Auth.ready())return;}
+    X.stage='BUYING';T.b0=now();let r;
+    try{
+      if(ar){try{r=await DerivSend({buy:ar.id,price:ar.ask},10000);T.byId=1;}catch(e0){if((e0&&e0.message)==='Request timed out')throw e0;r=null;T.byId=0;}}
+      if(!r)r=await DerivSend({buy:1,price:st(),parameters:params},10000);
+      else if(window.CPX&&CPX._f)try{CPX._f.replicate({buy:1,price:st(),parameters:params});}catch(e1){}
+    }
+    catch(e){const m=(e&&e.message)||String(e);
+      if(m==='Request timed out')return halt('Buy request timed out. Check Deriv for an open contract before restarting');
+      X.errs++;X.msg='Order rejected: '+m;if(X.errs>=3)return halt('3 rejected orders in a row: '+m);X.coolUntil=Date.now()+3000;return;}
+    T.b1=now();X.errs=0;const id=String(r.buy.contract_id);
+    X.cur={id,label:a.pick,market:c.sym,stake:st(),t:Date.now(),entry:state.price,done:false,upd:Date.now(),sub:null,
+      lat:{id:!!T.byId,prop:T.p1?Math.round(T.p1-T.p0):null,buy:Math.round(T.b1-T.b0),total:Math.round(T.b1-T.sig)}};
+    X.stage='TRACKING';X.msg='';X.lastC={sym:c.sym,use:u};
+    state.openContracts.push({id,type:'SX',direction:a.pick,stake:st(),market:c.sym,entryPrice:state.price,time:new Date().toISOString(),status:'open',duration:X.dur});try{updateLiveUI();}catch(e){}
+    DerivSend({proposal_open_contract:1,contract_id:r.buy.contract_id,subscribe:1}).then(w=>{const q=X.cur&&X.cur.id===id?X.cur:null,sid=w.subscription&&w.subscription.id;
+      if(q&&!q.done)q.sub=sid;else if(sid)DerivSend({forget:sid}).catch(()=>{});}).catch(()=>{});
+  }catch(e){X.msg='Internal error: '+((e&&e.message)||e);}
+  finally{X.busy=false;if(X.on&&!X.cur&&X.stage!=='STOPPED')X.stage='ARMED';}}
+function onPOC(p){const c=X.cur;if(!c||String(p.contract_id)!==c.id)return false;c.upd=Date.now();if(!p.is_sold||c.done)return true;c.done=true;
+  if(c.sub)DerivSend({forget:c.sub}).catch(()=>{});
+  const profit=Number(p.profit)||0,win=profit>0;X.trades++;X.pnl+=profit;win?(X.wins++,X.consec=0):(X.losses++,X.consec++);
+  X.log.unshift({t:Date.now(),market:c.market,pick:c.label,win,profit,lat:c.lat,ms:Date.now()-c.t});X.log=X.log.slice(0,8);
+  const rec={id:c.id,type:'SX',direction:c.label,stake:c.stake,market:c.market,entryPrice:Number(p.entry_tick!=null?p.entry_tick:c.entry),time:new Date(c.t).toISOString(),status:'open',duration:X.dur,
+    _won:win,_profit:profit,_exitPrice:Number(p.exit_tick!=null?p.exit_tick:p.sell_spot),_exitDigit:Number(String(p.exit_tick_display_value!=null?p.exit_tick_display_value:(p.sell_spot_display_value||'')).slice(-1))};
+  const ex=state.openContracts.find(x=>x.id===c.id);if(ex)Object.assign(ex,rec,{time:ex.time,status:'open'});else state.openContracts.push(rec);
+  try{settleContract(ex||rec);}catch(e){}
+  X.cs=(win||!X.mart)?0:Math.min(Math.round(c.stake*X.martMult*100)/100,state.settings.maxStake);
+  X.cur=null;
+  if(X.on){let end=null;
+    if(X.inRec){X.recN++;if(win)end=['ok','Recovery trade won. Execution stopped'];else if(X.recN>=X.recTries)end=['err','Recovery tries used up ('+X.recTries+') without a win'];}
+    else if(X.trades>=X.maxTrades&&!win&&X.recov&&X.recTries>0){X.inRec=true;X.recN=0;showToast('Max trades reached on a loss: recovery trade added','info');}
+    if(end)end[0]==='ok'?finish(end[1]):halt(end[1]);
+    else{const g=gates();if(g)halt(g);else{X.coolUntil=Date.now()+X.cool;X.stage='COOLDOWN';setTimeout(tick,X.cool+20);}}}
+  return true;}
+const _p=window.TZXOnPOC;window.TZXOnPOC=p=>onPOC(p)||(_p&&_p(p));
+function watchdog(){const c=X.cur,age=Date.now()-c.t;
+  if(age>60000&&X.on)return halt('Contract '+c.id+' unresolved after 60s. Check Deriv before restarting');
+  if(Date.now()-c.upd>10000&&Auth.ready()){c.upd=Date.now();DerivSend({proposal_open_contract:1,contract_id:Number(c.id),subscribe:1}).then(w=>{if(X.cur===c&&w.subscription)c.sub=w.subscription.id;}).catch(()=>{});}}
+function pm(sym,u){const bar=u.bar!=null?u.bar:(u.digit!=null?u.digit:null),p={contract_type:CTM[u.dir],amount:st(),basis:'stake',currency:state.currency,duration:X.dur,duration_unit:'t',underlying_symbol:sym};if(bar!=null)p.barrier=String(bar);return p;}
+/* pre-armed proposal: a live proposal stream for the next contract, so the buy can use its ID with no proposal round trip */
+let armed=null,armOff=0;
+window.TZXOnProposal=m=>{if(armed&&m.subscription&&m.subscription.id===armed.sub&&m.proposal)armed.p={id:m.proposal.id,ask:Number(m.proposal.ask_price),t:Date.now()};};
+function disarm(){if(armed&&armed.sub)DerivSend({forget:armed.sub}).catch(()=>{});armed=null;}
+function arm(c){if(!X.proposal||!c||!c.use||Date.now()<armOff)return;const params=pm(c.sym,c.use),key=JSON.stringify(params);if(armed&&armed.key===key)return;disarm();
+  const me=armed={key,sub:null,p:null};
+  DerivSend(Object.assign({proposal:1,subscribe:1},params),4000).then(r=>{if(armed!==me){if(r.subscription)DerivSend({forget:r.subscription.id}).catch(()=>{});return;}
+    me.sub=r.subscription&&r.subscription.id;me.p={id:r.proposal.id,ask:Number(r.proposal.ask_price),t:Date.now()};}).catch(()=>{if(armed===me)armed=null;armOff=Date.now()+15000;});}
+function tick(){if(X.cur)return watchdog();if(!X.on||X.busy)return;
+  if(!Auth.ready()){X.msg='Waiting for the Deriv connection…';return;}
+  const s=SC();if(!s.run){DSE.toggle();return;}
+  if(!s.busy&&(!s.last||Date.now()-s.last>=s.every*1000))SCN.scan();
+  if(state.openContracts.length){X.msg='Waiting for another open contract to settle';return;}
+  if(Date.now()<X.coolUntil){X.stage='COOLDOWN';if(X.lastC)arm(X.lastC);return;}
+  X.stage='ARMED';const c=best();if(!c){X.msg='Waiting for a signal at '+X.minConf+'% or higher';return;}X.msg='';fire(c);arm(c);}
+setInterval(()=>{try{tick();paint();}catch(e){X.msg='Internal error: '+e.message;}},400);
+/* ---- UI: panel on the AI Deep Scanner page ---- */
+function paint(){const sm=el('sx-sum');if(sm)sm.textContent=(X.on?X.stage:'OFF')+' · '+(X.pnl>=0?'+':'-')+'$'+Math.abs(X.pnl).toFixed(2);const s=el('sx-status');if(!s)return;const b=el('sx-btn');
+  if(b){b.textContent=X.on?'STOP EXECUTION':'START EXECUTION';b.className='px-4 py-2 rounded-lg text-xs font-bold '+(X.on?'btn-red':'btn-green');}
+  s.innerHTML='<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30">'+(X.inRec?'RECOVERY '+X.recN+'/'+X.recTries+' · ':'')+X.stage+'</span> <span class="text-[11px] text-tzx-muted">'+(X.msg||'')+'</span>'+
+    '<div class="text-[11px] font-mono mt-1.5 text-tzx-textDim">W '+X.wins+' / L '+X.losses+' · trades '+X.trades+'/'+X.maxTrades+' · P/L <b class="'+(X.pnl>=0?'text-tzx-green':'text-tzx-red')+'">'+(X.pnl>=0?'+':'-')+'$'+Math.abs(X.pnl).toFixed(2)+'</b> · loss streak '+X.consec+'/'+X.maxConsec+' · stake $'+st().toFixed(2)+'</div>';
+  const l=el('sx-log');if(l)l.innerHTML=X.log.length?X.log.map(x=>'<div class="flex justify-between gap-2 py-0.5 border-t border-tzx-border/50"><span class="'+(x.win?'text-tzx-green':'text-tzx-red')+'">'+(x.win?'WIN':'LOSS')+' '+(x.profit>=0?'+':'')+x.profit.toFixed(2)+'</span><span class="text-tzx-textDim truncate">'+x.market+' · '+x.pick+'</span><span class="text-tzx-muted">'+(x.lat?(x.lat.prop!=null?'prop '+x.lat.prop+'ms · ':'')+(x.lat.id?'armed ID · ':'')+'buy '+x.lat.buy+'ms · signal→ack '+x.lat.total+'ms · ':'')+'settled '+(x.ms/1000).toFixed(1)+'s</span></div>').join(''):'<div class="text-tzx-muted">No executed signals yet.</div>';}
+function start(){if(X.on){disarm();X.on=false;X.stage=X.cur?'FINISHING':'IDLE';X.msg=X.cur?'Stopped, waiting for the open contract to settle':'';paint();return;}
+  if(!Auth.ready())return showToast('Connect to Deriv first','warn');
+  if(X.cur)return showToast('Wait for the open contract to settle first','warn');
+  if(anyBot())return showToast('Stop the running bot first, one engine at a time','warn');
+  const g=gates();if(g&&X.trades===0&&!/Max trades|loss limit|consecutive/.test(g))return showToast(g,'warn');
+  const go=()=>{X.on=true;X.stage='ARMED';X.msg='';X.trades=0;X.wins=0;X.losses=0;X.consec=0;X.pnl=0;X.cs=0;X.inRec=false;X.recN=0;X.errs=0;X.pfail=0;X.coolUntil=0;paint();tick();};
+  if(Auth.session&&Auth.session.account_type==='real')openModal('Auto-execute scanner signals on a REAL account','Orders will be placed automatically with real money, within the limits you set. Any trade can lose. Continue?',go);else go();}
+function set(k,v){if(typeof v==='boolean')X[k]=v;else{v=+v||0;X[k]=k==='martMult'?Math.max(1.1,v):k==='minConf'?Math.max(70,Math.min(99,v)):k==='dur'?Math.max(1,Math.round(v)):k==='stake'?Math.max(0.35,v):Math.max(0,v);}}
+window.SX={clear:()=>{X.log=[];paint();},start,stop:()=>X.on&&start(),set,_f:{X,best,gates,onPOC,liveD}};
+const _r=window.renderScanner;
+window.renderScanner=function(root){_r(root);const b=root.querySelector('#dse-body');if(!b)return;
+  const inp=(k,l,st)=>'<div><label class="text-[10px] text-tzx-muted uppercase">'+l+'</label><input type="number" min="0" step="'+(st||1)+'" value="'+X[k]+'" onchange="SX.set(\''+k+'\',this.value)" class="w-full mt-0.5 bg-tzx-panel border border-tzx-border rounded-lg px-2 py-1.5 text-xs font-mono outline-none focus:border-tzx-green"></div>';
+  const TRASH='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+  const chk=(k,l)=>'<label class="flex items-end gap-2 text-[11px] pb-1.5 cursor-pointer"><input type="checkbox" '+(X[k]?'checked':'')+' class="accent-tzx-green" onchange="SX.set(\''+k+'\',this.checked)"> '+l+'</label>';
+  const d=document.createElement('details');d.className='rounded-lg border border-tzx-border bg-tzx-panel/40 mb-4';if(state.sxOpen)d.open=true;d.ontoggle=()=>{state.sxOpen=d.open;};
+  d.innerHTML='<summary class="px-3 py-2 text-xs font-semibold text-tzx-green cursor-pointer select-none flex items-center justify-between"><span>⚡ Signal Execution</span><span id="sx-sum" class="font-mono text-[11px] text-tzx-textDim"></span></summary><div class="px-3 pb-3 pt-1">'+
+    '<div class="flex items-center justify-between gap-2 mb-2"><div id="sx-status" class="min-w-0"></div><button id="sx-btn" type="button" onclick="SX.start()"></button></div>'+
+    '<div class="grid grid-cols-2 md:grid-cols-4 gap-2">'+inp('stake','Stake (USD)',0.1)+inp('minConf','Min confidence %')+inp('dur','Ticks')+inp('cool','Cooldown (ms)',100)+inp('maxTrades','Max trades')+inp('maxLoss','Max loss (USD)',0.5)+inp('maxConsec','Max loss streak')+chk('proposal','Proposal pre-check')+chk('mart','Martingale')+inp('martMult','Multiplier ×',0.5)+chk('recov','Recovery at max trades')+inp('recTries','Recovery tries')+'</div>'+
+    '<div class="flex items-center justify-between mt-3"><span class="text-[10px] text-tzx-muted uppercase tracking-wider">Execution history</span><button type="button" title="Clear history" aria-label="Clear history" onclick="SX.clear()" class="p-1 rounded-md text-tzx-textDim hover:text-tzx-red hover:bg-white/5">'+TRASH+'</button></div>'+
+    '<div id="sx-log" class="mt-1 font-mono text-[10px] max-h-28 overflow-y-auto"></div>'+
+    '<p class="text-[10px] text-tzx-muted mt-2">Starts the scan for you and keeps it running on any page. The signal is re-checked on live ticks right before each order. Martingale multiplies the stake after a loss (capped at your max stake) and resets after a win; it raises risk fast. If max trades is reached on a loss, recovery trades are added until one wins, then it stops (other limits still apply). Digit outcomes are random, so confidence is not a guarantee. Test on Demo first.</p></div>';
+  b.parentNode.insertBefore(d,b);paint();};
 })();
 </script>
 
