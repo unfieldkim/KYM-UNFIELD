@@ -411,8 +411,9 @@ const state = {
     peakProfit: 0,
     martMult: 2,
     martingale: false,
-    recovery: false,   // Recovery ON/OFF (parameters are hardcoded in OU_RECOVERY_MAP)
-    recovering: false, // true while the bot is waiting to recover a loss
+    afterLoss: false,      // After-Loss Digit ON/OFF
+    afterLossDigit: 5,     // barrier digit traded right after a loss
+    afterLossSide: 'same', // 'same' = keep the chosen side | 'Over' | 'Under'
     stakeList: false,
     useTicks: true,
     useDuration: false,
@@ -1005,13 +1006,6 @@ function settleContract(c) {
   if (c.type === 'OU') {
     state.ou.tradesTaken += 1;
     state.ou.sessionProfit += profit;
-    // Recovery: a loss arms recovery, a win (normal or recovery) disarms it
-    if (state.ou.recovery && !won && ouRecoveryPlan()) {
-      if (!state.ou.recovering) showToast('Recovery armed — waiting for momentum spike', 'info');
-      state.ou.recovering = true;
-    } else {
-      state.ou.recovering = false;
-    }
     if (won) {
       state.ou.consecutiveLosses = 0;
       if (state.ou.martingale) state.ou.currentStake = state.ou.stake;
@@ -1127,7 +1121,7 @@ function botRiskCheck(key) {
   if (b.stoploss > 0 && b.sessionProfit <= -b.stoploss) return { msg: 'Stop loss hit', type: 'error', modal: 'loss' };
   if (b.trailStop > 0 && (b.peakProfit || 0) - b.sessionProfit >= b.trailStop) return { msg: 'Trailing stop hit', type: 'warn' };
   if (b.maxLosses > 0 && b.consecutiveLosses >= b.maxLosses) return { msg: 'Max consecutive losses reached', type: 'error' };
-  /* Max trades: if the last allowed trade is a loss, keep trading (same stake/martingale rules, or the Recovery contract on Over/Under)
+  /* Max trades: if the last allowed trade is a loss, keep trading (same stake/martingale rules)
      until one trade wins, then close. The other limits above (stop loss, take profit, trailing stop, max losses) still stop the bot. */
   if (b.maxTrades > 0 && b.tradesTaken >= b.maxTrades) {
     if (b.consecutiveLosses > 0) {
@@ -1166,27 +1160,19 @@ function showRiskModal(kind, amount) {
 window.showRiskModal = showRiskModal;
 
 
-// ===================== OU RECOVERY (hardcoded — no visible parameters) =====================
-/** Original contract -> recovery contract. [side, barrier digit] */
-const OU_RECOVERY_MAP = {
-  Over:  { 0: ['Under', 6], 1: ['Under', 6], 2: ['Over', 3], 3: ['Under', 7] },
-  Under: { 9: ['Over', 3],  8: ['Over', 3],  7: ['Under', 6], 6: ['Over', 3] }
-};
-/** Recovery contract for the currently selected side + barrier, or null if none is defined. */
-function ouRecoveryPlan() {
-  const b = state.ou, m = OU_RECOVERY_MAP[b.selectedDirection];
-  const r = m && m[b.threshold];
-  return r ? { dir: r[0], th: r[1] } : null;
-}
-/** Momentum spike entry: newest tick is a hit, >=3 of the last 4 ticks are hits, and the recent hit rate beats the prior 20 ticks. */
-function ouRecoverySignal(dir, th) {
-  const d = state.digits;
-  if (d.length < 24) return false;
-  const hit = x => dir === 'Over' ? x > th : x < th;
-  if (!hit(d[0])) return false;
-  const recent = d.slice(0, 4).filter(hit).length;
-  const prior = d.slice(4, 24).filter(hit).length / 20;
-  return recent >= 3 && recent / 4 > prior;
+/** After-Loss Digit: while the last trade was a loss, trade the chosen digit (and side) instead of the normal threshold. Returns null when it does not apply. */
+function ouAfterLossPlan() {
+  const b = state.ou;
+  if (!b.afterLoss || b.consecutiveLosses < 1) return null;
+  const dir = b.afterLossSide === 'same' ? b.selectedDirection : b.afterLossSide;
+  const d = Math.round(+b.afterLossDigit);
+  if (!dir || !(d >= 0 && d <= 9)) return null;
+  if ((dir === 'Over' && d > 8) || (dir === 'Under' && d < 1)) {
+    if (!b._alWarn) { b._alWarn = true; showToast(`After-loss ${dir.toUpperCase()} ${d} is not a valid contract — using the normal digit`, 'warn'); }
+    return null;
+  }
+  b._alWarn = false;
+  return { dir, th: d };
 }
 /** Places one OU bot trade, then re-enters the bot cycle once it settles. */
 function ouPlaceBotTrade(direction, th, extra) {
@@ -1203,23 +1189,6 @@ function ouPlaceBotTrade(direction, th, extra) {
   state.settings.confirmTrades = prevConfirm;
   waitSettled(() => { if (state.ou.autoRunning) runOUBotCycle(); });
 }
-/** Waits (tick by tick) for the momentum spike, then fires the recovery trade. */
-function ouWaitRecoverySignal(plan) {
-  const b = state.ou;
-  const poll = () => {
-    if (!b.autoRunning) return;
-    if (!b.recovery || !b.recovering) { runOUBotCycle(); return; }
-    const newest = state.ticks[0] && state.ticks[0].t;
-    if (newest !== b._recMark && ouRecoverySignal(plan.dir, plan.th)) {
-      b._recMark = newest;
-      ouPlaceBotTrade(plan.dir, plan.th, { recovery: true });
-      return;
-    }
-    setTimeout(poll, 100);
-  };
-  poll();
-}
-
 /** Clickable trade options shared by the EO / OU / MD / RF bots: contract length in ticks + martingale on/off with multiplier. */
 function tradeOptions(k) {
   const b = state[k], min = 1, cur = Math.max(min, b.duration || min);
@@ -1240,12 +1209,28 @@ function tradeOptions(k) {
       <div class="text-[10px] text-tzx-muted mb-1">Stake multiplier after a loss</div>
       <div class="flex flex-wrap gap-1">${mults.map(x => `<button class="${chip(x === (b.martMult || 2), 'bg-tzx-cyan text-black')}" onclick="state.${k}.martMult=${x};state.${k}.martingale=true;renderPage()">×${x}</button>`).join('')}</div>
       <div class="text-[9px] text-tzx-muted mt-1">Stake resets to the base stake after a win.</div>`);
-  const rec = k !== 'ou' ? '' : wrap('recOpen', 'Recovery', b.recovery ? (b.recovering ? 'ON · recovering' : 'ON') : 'OFF',
-    `<div class="flex gap-1">
-        <button class="${chip(!b.recovery, 'bg-tzx-red text-white')}" onclick="state.${k}.recovery=false;state.${k}.recovering=false;renderPage()">OFF</button>
-        <button class="${chip(b.recovery, 'bg-tzx-green text-black')}" onclick="state.${k}.recovery=true;renderPage()">ON</button>
-      </div>`);
-  return `<div class="space-y-2">${t}${m}${rec}</div>`;
+  let al = '';
+  if (k === 'ou') {
+    const side = b.afterLossSide || 'same';
+    const eff = side === 'same' ? b.selectedDirection : side;
+    const bad = d => (eff === 'Over' && d > 8) || (eff === 'Under' && d < 1);
+    const alVal = b.afterLoss ? 'ON · ' + (side === 'same' ? (b.selectedDirection || '—') : side) + ' ' + b.afterLossDigit : 'OFF';
+    al = wrap('alOpen', 'After-Loss Digit', alVal,
+      `<div class="flex gap-1 mb-2">
+        <button class="${chip(!b.afterLoss, 'bg-tzx-red text-white')}" onclick="state.ou.afterLoss=false;renderPage()">OFF</button>
+        <button class="${chip(b.afterLoss, 'bg-tzx-green text-black')}" onclick="state.ou.afterLoss=true;renderPage()">ON</button>
+      </div>
+      <div class="text-[10px] text-tzx-muted mb-1">Digit to trade after a loss</div>
+      <div class="flex flex-wrap gap-1 mb-2">${[0,1,2,3,4,5,6,7,8,9].map(d => bad(d)
+        ? `<button disabled class="${chip(false, '')} opacity-30 cursor-not-allowed">${d}</button>`
+        : `<button class="${chip(d === +b.afterLossDigit, 'bg-tzx-cyan text-black')}" onclick="state.ou.afterLossDigit=${d};renderPage()">${d}</button>`).join('')}</div>
+      <div class="text-[10px] text-tzx-muted mb-1">Side after a loss</div>
+      <div class="flex gap-1">
+        ${[['same','Same side'],['Over','Over'],['Under','Under']].map(([v, l]) => `<button class="${chip(side === v, 'bg-tzx-green text-black')}" onclick="state.ou.afterLossSide='${v}';renderPage()">${l}</button>`).join('')}
+      </div>
+      <div class="text-[9px] text-tzx-muted mt-1">After a loss the bot trades this digit. After a win it returns to the normal digit. Over 9 and Under 0 are not valid contracts.</div>`);
+  }
+  return `<div class="space-y-2">${t}${m}${al}</div>`;
 }
 function riskSection(k) {
   const b = state[k];
@@ -1809,7 +1794,7 @@ function renderOU(el) {
                     <tr class="border-t border-tzx-border/60 hover:bg-white/5">
                       <td class="px-2 py-1.5 font-mono ${t.profit>=0?'text-tzx-green':'text-tzx-red'}">${t.profit>=0?'+':''}$${fmt(t.profit)}</td>
                       <td class="px-2 py-1.5"><span class="${t.result==='WIN'?'text-tzx-green':'text-tzx-red'}">${t.result}</span></td>
-                      <td class="px-2 py-1.5">${t.direction} ${t.threshold ?? ''}${t.recovery ? ' <span class="text-tzx-cyan">R</span>' : ''}</td>
+                      <td class="px-2 py-1.5">${t.direction} ${t.threshold ?? ''}${t.afterLoss ? ' <span class="text-tzx-yellow" title="After-loss digit">AL</span>' : ''}</td>
                       <td class="px-2 py-1.5 text-right font-mono">$${t.stake}</td>
                     </tr>
                   `).join('')}
@@ -1833,7 +1818,7 @@ function toggleOUBot() {
     }
     state.ou.autoRunning = true;
     state.ou.currentStake = state.ou.stake;
-    state.ou.consecutiveLosses = 0; state.ou.sessionProfit = 0; state.ou.tradesTaken = 0; state.ou.peakProfit = 0; state.ou.recovering = false; state.ou._recMark = null;
+    state.ou.consecutiveLosses = 0; state.ou.sessionProfit = 0; state.ou.tradesTaken = 0; state.ou.peakProfit = 0; state.ou._alWarn = false;
         window.__tStart = performance.now();
     runOUBotCycle();
     showToast('OU Bot started — trading ' + state.ou.selectedDirection + ' @ threshold ' + state.ou.threshold, 'success');
@@ -1872,12 +1857,9 @@ function runOUBotCycle() {
 
   const th = state.ou.threshold;
 
-  // Recovery: after a loss, skip the normal contract and wait for a momentum spike on the recovery contract
-  if (state.ou.recovery && state.ou.recovering) {
-    const plan = ouRecoveryPlan();
-    if (plan) { ouWaitRecoverySignal(plan); return; }
-    state.ou.recovering = false;
-  }
+  // After-Loss Digit: right after a loss, trade the chosen digit; the normal digit returns after a win
+  const al = ouAfterLossPlan();
+  if (al) { ouPlaceBotTrade(al.dir, al.th, { afterLoss: true }); return; }
 
   ouPlaceBotTrade(direction, th);
 }
@@ -3973,9 +3955,6 @@ function lean(h,base){const n=h.length,sh=w=>sum(h.slice(-w))/w,sd=Math.sqrt(bas
   let run=0,mx=0;h.slice(-100).forEach(x=>{run=x?0:run+1;mx=Math.max(mx,run);});return{c:clamp(c),mx};}
 function volRatio(P){const d=P.slice(1).map((x,i)=>x-P[i]);if(d.length<300)return 1;const sd=a=>Math.sqrt(sum(a.map(x=>x*x))/a.length);return sd(d.slice(-50))/(sd(d.slice(-300))||1);}
 const riskOf=(conf,mx,vr)=>{let s=0;if(mx>=6)s+=2;else if(mx>=4)s++;if(vr>1.4)s++;if(conf<60)s++;return s>=3?'HIGH':s===2?'MED':'LOW';};
-const recPlan=(dir,b)=>{try{const r=OU_RECOVERY_MAP[dir][b];return r?{dir:r[0],th:r[1]}:null;}catch(e){return null;}};
-function recReady(dg,rp){const d=dg.slice(-24).reverse();if(d.length<24)return false;const hit=x=>rp.dir==='Over'?x>rp.th:x<rp.th;if(!hit(d[0]))return false;
-  const recent=d.slice(0,4).filter(hit).length,prior=d.slice(4,24).filter(hit).length/20;return recent>=3&&recent/4>prior;}
 
 /* ---- one market -> one card model for the chosen contract type ---- */
 function analyse(D,fam){const dg=D.digits,n=dg.length;if(n<160)return null;
@@ -3987,10 +3966,10 @@ function analyse(D,fam){const dg=D.digits,n=dg.length;if(n<160)return null;
     best.last=dg.slice(-10).map(x=>({k:x%2===0?'g':'r',l:x}));best.mode='dots';best.use={dir:best.pick==='EVEN'?'Even':'Odd'};
   }else if(fam==='OU'){
     const C=[];[0,1,2,3].forEach(b=>C.push({dir:'Over',b,base:(9-b)/10,f:x=>x>b}));[9,8,7,6].forEach(b=>C.push({dir:'Under',b,base:b/10,f:x=>x<b}));
-    C.forEach(c=>{const L=lean(ser(c.f),c.base),rp=recPlan(c.dir,c.b),ready=!!rp&&recReady(dg,rp);consider({pick:c.dir.toUpperCase()+' '+c.b,conf:L.c*100+(ready?3:0),mx:L.mx,c,rp,ready});});
+    C.forEach(c=>{const L=lean(ser(c.f),c.base);consider({pick:c.dir.toUpperCase()+' '+c.b,conf:L.c*100,mx:L.mx,c});});
     const c=best.c;best.rows=[['OVER '+c.b,share(x=>x>c.b),'g'],['UNDER '+c.b,share(x=>x<c.b),'r']];
     best.last=dg.slice(-10).map(x=>({k:c.f(x)?'g':'r',l:x}));best.mode='chips';
-    best.sub=best.rp?'Recovery · '+best.rp.dir.toUpperCase()+' '+best.rp.th+' · '+(best.ready?'READY':'WAIT'):null;best.use={dir:c.dir,bar:c.b};
+    best.sub=null;best.use={dir:c.dir,bar:c.b};
   }else if(fam==='MD'){
     for(let d=0;d<=9;d++){const i=dg.lastIndexOf(d),gap=i<0?n:n-1-i;
       let L=lean(ser(x=>x!==d),.9),conf=L.c*100*(gap<2?.85:1);consider({pick:'DIFFERS '+d,conf,mx:L.mx,d,kind:'Differ',gap});
@@ -4067,7 +4046,7 @@ window.DSE={
   toggle(){if(SC.run)return stop();if(!Auth.ready())return showToast('Connect to Deriv first','warn');SC.run=true;state.scanner.running=true;state.scanner.status='SCANNING';runScan();},
   set(k,v){SC[k]=v;paint();},
   /* Load icon: sends ONLY the market and contract (direction + barrier/digit) to the matching bot and opens it.
-     It does not touch stake, risk guards, recovery or any other setting, and it will not alter a bot that is running. */
+     It does not touch stake, risk guards or any other setting, and it will not alter a bot that is running. */
   load(sym){const c=cards().find(x=>x.sym===sym);if(!c)return showToast('Scanner just refreshed, tap the icon again','warn');
     const key=SC.fam.toLowerCase(),b=state[key],u=c.use;if(!b)return;
     if(b.autoRunning)return showToast('Stop the '+SC.fam+' bot first, then load a new market','warn');
@@ -4078,7 +4057,7 @@ window.DSE={
     showToast('Loaded '+short(sym)+' · '+c.pick+' into the bot','success');navigate(key);},
   use(sym){const c=cards().find(x=>x.sym===sym);if(!c)return;const key=SC.fam.toLowerCase(),b=state[key],u=c.use;
     state.market=sym;const mb=el('market-badge');if(mb)mb.textContent=sym;
-    if(SC.fam==='OU'){b.selectedDirection=u.dir;b.threshold=u.bar;b.recovery=true;b.recovering=false;}
+    if(SC.fam==='OU'){b.selectedDirection=u.dir;b.threshold=u.bar;}
     else if(SC.fam==='MD'){b.selectedDirection=u.dir;b.digit=u.digit;}
     else b.selectedDirection=u.dir;
     const st=+b.stake||1;if(!b.maxLosses)b.maxLosses=c.guard;if(!b.stoploss)b.stoploss=+(st*5).toFixed(2);if(!b.takeProfit)b.takeProfit=+(st*3).toFixed(2);
@@ -4587,6 +4566,165 @@ window.renderCopy=function(root){const c=CP.cfg,
     <p class="text-[10px] text-tzx-muted leading-relaxed">Every trade your bots place is copied as it is sent. Multiplier (CFD) trades are not copied. A client connects to their real account if they have one. Any trade can lose, so test with demo accounts first.</p>
   </div>`;
   paintAll();};
+})();
+</script>
+
+
+<!-- ===================== MOBILE TRADE TERMINAL (phones only; EO / OU / MD pages) ===================== -->
+<style>
+:where(.mt) button,:where(.mt) input,:where(.mt) select,:where(.mt) summary{font-family:inherit;border:0;background:none;color:inherit;cursor:pointer}
+:where(.mt) input{cursor:text}
+.mt{max-width:480px;margin:0 auto;padding:0 0 92px;color:#e9e7ff}
+.mt *{-webkit-tap-highlight-color:transparent}
+.mt-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:10px}
+.mt-tab{flex:1;white-space:nowrap;padding:10px 6px;font-size:12px;font-weight:600;color:#8d88b8;border-bottom:2px solid transparent}
+.mt-tab.on{color:#fff;border-color:#8b5cf6;background:linear-gradient(180deg,transparent,rgba(139,92,246,.18))}
+.mt-card{background:linear-gradient(160deg,#1a1450,#120d36);border:1px solid rgba(139,92,246,.25);border-radius:16px;padding:10px}
+.mt-sel{background:transparent;color:#fff;font-weight:700;font-size:13px;outline:none;max-width:62%}
+.mt-sel option{background:#120d36}
+.mt-circs{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;margin:10px 0}
+.mt-c{display:flex;flex-direction:column;align-items:center;gap:2px;position:relative;padding-top:9px}
+.mt-c b{width:100%;max-width:28px;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;border:2px solid #4338ca;background:#1e1b4b;color:#c7d2fe;transition:all .15s}
+.mt-c i{font-style:normal;font-size:7.5px;color:#8d88b8;font-family:'JetBrains Mono',monospace}
+.mt-c.hi b{border-color:#00e676;color:#00e676}.mt-c.lo b{border-color:#ff5252;color:#ff5252}
+.mt-c.sel b{background:linear-gradient(135deg,#ec4899,#be185d);border-color:#f9a8d4;color:#fff;transform:scale(1.22)}
+.mt-c.cur::before{content:'▼';position:absolute;top:-2px;font-size:8px;color:#18ffff}
+.mt-seg{display:grid;grid-template-columns:1fr 1fr;border-radius:12px;overflow:hidden;border:1px solid rgba(139,92,246,.35);margin-bottom:8px}
+.mt-seg button{padding:9px;font-size:12px;font-weight:700;color:#8d88b8;background:#150f3d}
+.mt-seg button.on{background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff}
+.mt-stake{display:flex;align-items:center;justify-content:space-between;background:#0e0a2b;border:1px solid rgba(139,92,246,.35);border-radius:14px;padding:6px 8px}
+.mt-stake button{width:40px;height:40px;border-radius:12px;background:#1e1b4b;color:#c7d2fe;font-size:22px;font-weight:700}
+.mt-stake input{width:90px;text-align:center;background:transparent;color:#fff;font:700 24px 'JetBrains Mono',monospace;outline:none}
+.mt-chips{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin:8px 0}
+.mt-chips button{padding:7px 0;border-radius:9px;font-size:11px;font-weight:700;background:#1e1b4b;color:#a5a0d6;border:1px solid transparent}
+.mt-chips button.on{border-color:#8b5cf6;color:#fff;background:#3b2a8f}
+.mt-3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.mt-3 label{display:block;background:#0e0a2b;border:1px solid rgba(139,92,246,.3);border-radius:12px;padding:6px 4px;text-align:center}
+.mt-3 span{display:block;font-size:8px;letter-spacing:.06em;color:#8d88b8;font-weight:700}
+.mt-3 input{width:100%;text-align:center;background:transparent;color:#fff;font:700 15px 'JetBrains Mono',monospace;outline:none}
+.mt-live{display:flex;align-items:center;gap:6px;background:#0e0a2b;border:1px solid rgba(251,191,36,.35);border-radius:10px;padding:7px 10px;margin:8px 0;font:600 11px 'JetBrains Mono',monospace}
+.mt-live .dot{width:7px;height:7px;border-radius:50%;background:#00e676;animation:pulse 1.5s infinite}
+.mt-live em{margin-left:auto;font-style:normal;font-weight:700}
+.mt-act{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mt-act button{padding:15px 4px;border-radius:14px;font-size:14px;font-weight:800;letter-spacing:.03em}
+.mt-go{background:linear-gradient(135deg,#00e676,#00b96b);color:#04210f}
+.mt-no{background:linear-gradient(135deg,#ff5252,#c62828);color:#fff}
+.mt-start{background:linear-gradient(135deg,#a78bfa,#6d28d9);color:#fff}
+.mt-stop{background:linear-gradient(135deg,#fde047,#f59e0b);color:#2b1a00}
+.mt-more{margin-top:10px}.mt-more>summary{padding:10px;text-align:center;font-size:12px;font-weight:700;color:#a78bfa;cursor:pointer}
+.mt-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-around;align-items:flex-end;padding:6px 6px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(12,8,36,.96);backdrop-filter:blur(10px);border-top:1px solid rgba(139,92,246,.3)}
+.mt-nav button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;font-weight:600;color:#7d78a8;min-width:54px}
+.mt-nav button.on{color:#c4b5fd}.mt-nav svg{width:20px;height:20px}
+.mt-nav .ai{width:52px;height:52px;margin-top:-26px;border-radius:50%;justify-content:center;color:#fff;background:linear-gradient(135deg,#ec4899,#8b5cf6);box-shadow:0 0 18px rgba(236,72,153,.55)}
+</style>
+<script>
+(function(){
+const MQ=window.matchMedia('(max-width:767px)');
+const CFG={eo:{type:'EO',label:'Even/Odd',sides:['Even','Odd'],tog:()=>toggleEOBot()},
+           ou:{type:'OU',label:'Over/Under',sides:['Over','Under'],tog:()=>toggleOUBot()},
+           md:{type:'MD',label:'Matches/Differs',sides:['Differ','Match'],tog:()=>toggleMDBot()}};
+const M={mode:'auto'};
+const sideTxt=(k,s)=>s.toUpperCase()+(k==='ou'?' '+state.ou.threshold:k==='md'?' '+state.md.digit:'');
+const sideCls=(k,i)=>i===0?'mt-go':'mt-no';
+
+function manual(k,s){const b=state[k],ex={duration:b.duration,skipConfirm:true};
+  if(k==='ou')ex.threshold=b.threshold;if(k==='md')ex.digit=b.digit;placeTrade(CFG[k].type,s,b.stake,ex);}
+function counts(k){const n=state[k].tradesTaken,l=state.trades.filter(t=>t.type===CFG[k].type&&!t.cleared).slice(0,n);
+  const w=l.filter(t=>t.result==='WIN').length;return{w,l:l.length-w};}
+
+window.MT={
+  tab:p=>navigate(p),
+  mode:m=>{M.mode=m;renderPage();},
+  pick:(k,s)=>{state[k].selectedDirection=s;renderPage();},
+  stake:(k,v)=>{v=Math.max(.35,Math.round((+v||.35)*100)/100);state[k].stake=v;state[k].currentStake=v;renderPage();},
+  step:(k,d)=>{const s=+state[k].stake;MT.stake(k,s+d*(s<10?.5:1));},
+  risk:(k,f,v)=>{state[k][f]=Math.max(0,+v||0);},
+  mult:(k,v)=>{v=+v||1;state[k].martMult=Math.max(1,v);state[k].martingale=v>1;},
+  mkt:v=>{state.market=v;const mb=$('#market-badge');if(mb)mb.textContent=v;showToast('Market: '+marketLabel(v));renderPage();},
+  go:k=>{CFG[k].tog();renderPage();},
+  man:(k,s)=>manual(k,s),
+  circ:(k,d)=>dcPick(k,d)
+};
+
+function circles(k){const st=dcStats(k),mx=Math.max(...st.pcts),mn=Math.min(...st.pcts);
+  return st.pcts.map((p,d)=>`<div class="mt-c ${st.n&&p===mx?'hi':''} ${st.n&&p===mn?'lo':''} ${dcSelected(k,d)?'sel':''} ${state.lastDigit===d?'cur':''}" onclick="MT.circ('${k}',${d})"><b>${d}</b><i>${p.toFixed(1)}%</i></div>`).join('');}
+
+function chart(){const cv=document.getElementById('mt-chart');if(!cv)return;
+  const pts=state.ticks.slice(0,70).map(t=>t.p).reverse(),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(!w)return;cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext('2d');c.scale(dpr,dpr);c.clearRect(0,0,w,h);
+  if(pts.length<2)return;let lo=Math.min(...pts),hi=Math.max(...pts);if(hi===lo){hi+=1;lo-=1;}
+  const X=i=>i/(pts.length-1)*(w-58),Y=v=>10+(1-(v-lo)/(hi-lo))*(h-20);
+  const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,'rgba(139,92,246,.35)');g.addColorStop(1,'rgba(139,92,246,0)');
+  c.beginPath();pts.forEach((v,i)=>i?c.lineTo(X(i),Y(v)):c.moveTo(X(i),Y(v)));
+  c.lineTo(X(pts.length-1),h);c.lineTo(0,h);c.closePath();c.fillStyle=g;c.fill();
+  c.beginPath();pts.forEach((v,i)=>i?c.lineTo(X(i),Y(v)):c.moveTo(X(i),Y(v)));c.strokeStyle='#a78bfa';c.lineWidth=2;c.lineJoin='round';c.stroke();
+  const ly=Y(pts[pts.length-1]);c.setLineDash([3,3]);c.strokeStyle='rgba(24,255,255,.6)';c.lineWidth=1;c.beginPath();c.moveTo(0,ly);c.lineTo(w,ly);c.stroke();c.setLineDash([]);
+  c.fillStyle='#18ffff';c.beginPath();c.arc(X(pts.length-1),ly,3.5,0,7);c.fill();
+  c.fillStyle='#04212b';c.fillRect(w-56,ly-9,56,18);c.fillStyle='#18ffff';c.font='bold 10px JetBrains Mono,monospace';c.textAlign='center';c.fillText(String(pts[pts.length-1]),w-28,ly+3.5);}
+
+function chg(){const p=state.ticks.slice(0,70).map(t=>t.p);if(p.length<2)return 0;return(p[0]-p[p.length-1])/p[p.length-1]*100;}
+
+function live(k){const b=state[k],c=counts(k),pr=b.sessionProfit;
+  return `<span class="dot"></span><span>LIVE</span><span>${b.tradesTaken} · <b style="color:#00e676">${c.w}W</b> · <b style="color:#ff5252">${c.l}L</b></span><em style="color:${pr>=0?'#00e676':'#ff5252'}">${pr>=0?'+':'-'}$${fmt(Math.abs(pr))}</em>`;}
+
+function render(el,k){
+  const b=state[k],C=CFG[k],run=b.autoRunning,sel=b.selectedDirection,chips=[1,5,10,25,50,100];
+  const tabs=[['md','Matches/Differs'],['eo','Even/Odd'],['ou','Over/Under'],['rf','Rise/Fall']];
+  const chgv=chg();
+  el.innerHTML=`<div class="mt" id="mt-root" data-k="${k}">
+   <div class="mt-tabs">${tabs.map(t=>`<button class="mt-tab ${t[0]===k?'on':''}" onclick="MT.tab('${t[0]}')">${t[1]}</button>`).join('')}</div>
+   <div class="mt-card">
+     <div class="flex items-center justify-between">
+       <select class="mt-sel" onchange="MT.mkt(this.value)">${digitMarkets().map(m=>`<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}</select>
+       <div class="text-right font-mono"><div id="mt-price" class="text-sm font-bold">${state.price?state.price.toFixed(state.pip??2):'—'}</div><div id="mt-chg" class="text-[10px]" style="color:${chgv>=0?'#00e676':'#ff5252'}">${chgv>=0?'+':''}${chgv.toFixed(2)}%</div></div>
+     </div>
+     <canvas id="mt-chart" style="width:100%;height:150px;display:block;margin-top:6px"></canvas>
+     <div class="mt-circs" id="mt-circs">${circles(k)}</div>
+     <div class="mt-seg"><button class="${M.mode==='auto'?'on':''}" onclick="MT.mode('auto')">AUTO</button><button class="${M.mode==='manual'?'on':''}" onclick="MT.mode('manual')">MANUAL</button></div>
+     <div class="mt-stake"><button onclick="MT.step('${k}',-1)">−</button><input type="number" inputmode="decimal" min="0.35" step="0.1" value="${b.stake}" onchange="MT.stake('${k}',this.value)"><button onclick="MT.step('${k}',1)">+</button></div>
+     <div class="mt-chips">${chips.map(v=>`<button class="${+b.stake===v?'on':''}" onclick="MT.stake('${k}',${v})">$${v}</button>`).join('')}</div>
+     <div class="mt-3">
+       <label><span>TARGET PROFIT</span><input type="number" inputmode="decimal" min="0" value="${b.takeProfit||0}" onchange="MT.risk('${k}','takeProfit',this.value)"></label>
+       <label><span>STOP LOSS</span><input type="number" inputmode="decimal" min="0" value="${b.stoploss||0}" onchange="MT.risk('${k}','stoploss',this.value)"></label>
+       <label><span>MULTIPLIER</span><input type="number" inputmode="decimal" min="1" step="0.5" value="${b.martingale?(b.martMult||2):1}" onchange="MT.mult('${k}',this.value)"></label>
+     </div>
+     <div class="mt-live" id="mt-live">${live(k)}</div>
+     ${M.mode==='manual'
+       ? `<div class="mt-act">${C.sides.map((s,i)=>`<button class="${sideCls(k,i)}" onclick="MT.man('${k}','${s}')">${sideTxt(k,s)}</button>`).join('')}</div>`
+       : `<div class="mt-seg" style="margin-bottom:8px">${C.sides.map(s=>`<button class="${sel===s?'on':''}" onclick="MT.pick('${k}','${s}')">${sideTxt(k,s)}</button>`).join('')}</div>
+          <button id="mt-run" class="w-full ${run?'mt-stop':'mt-start'}" style="padding:15px;border-radius:14px;font-size:14px;font-weight:800" onclick="MT.go('${k}')">${run?'■ STOP':'▶ START TRADES'}</button>`}
+   </div>
+   <details class="mt-card mt-more"><summary>⚙ More settings (ticks · martingale · risk${k==='ou'?' · after-loss digit':''})</summary>
+     <div class="space-y-2 pt-1">${riskSection(k)}${tradeOptions(k)}</div></details>
+   <nav class="mt-nav">
+     <button onclick="navigate('dashboard')"><i data-lucide="home"></i>Home</button>
+     <button class="on"><i data-lucide="bot"></i>Bots</button>
+     <button class="ai" onclick="navigate('scanner')"><i data-lucide="sparkles"></i><span style="font-size:9px">AI</span></button>
+     <button onclick="navigate('history')"><i data-lucide="history"></i>History</button>
+     <button onclick="toggleSidebar()"><i data-lucide="menu"></i>Menu</button>
+   </nav></div>`;
+  chart();}
+
+const _render=window.renderPage;
+window.renderPage=function(){
+  const k=state.currentPage;
+  if(MQ.matches&&CFG[k]){
+    if(DIGIT_EXCLUDED.includes(state.market)){state.market=digitMarkets().includes('R_100')?'R_100':digitMarkets()[0];}
+    render(document.getElementById('main-content'),k);
+    if(window.lucide)lucide.createIcons();return;}
+  return _render.apply(this,arguments);};
+renderPage=window.renderPage;
+
+/* live refresh without rebuilding the page (keeps typing and scroll intact) */
+setInterval(()=>{const r=document.getElementById('mt-root');if(!r||document.hidden)return;const k=r.dataset.k,b=state[k];
+  const g=id=>document.getElementById(id),p=g('mt-price');
+  if(p&&state.price)p.textContent=state.price.toFixed(state.pip??2);
+  const c=g('mt-chg');if(c){const v=chg();c.textContent=(v>=0?'+':'')+v.toFixed(2)+'%';c.style.color=v>=0?'#00e676':'#ff5252';}
+  const cc=g('mt-circs');if(cc)cc.innerHTML=circles(k);
+  const l=g('mt-live');if(l)l.innerHTML=live(k);
+  const rb=g('mt-run');if(rb){const on=b.autoRunning;rb.className='w-full '+(on?'mt-stop':'mt-start');rb.textContent=on?'■ STOP':'▶ START TRADES';}
+  chart();},500);
+MQ.addEventListener('change',()=>renderPage());
 })();
 </script>
 
