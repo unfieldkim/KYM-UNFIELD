@@ -4575,6 +4575,7 @@ window.renderCopy=function(root){const c=CP.cfg,
 <style>
 :where(.mt) button,:where(.mt) input,:where(.mt) select,:where(.mt) summary{font-family:inherit;border:0;background:none;color:inherit;cursor:pointer}
 :where(.mt) input{cursor:text}
+@media(max-width:767px){body.mt-on #top-tabs{display:none!important}}
 .mt{max-width:520px;margin:0 auto;padding:0 0 84px}
 .mt-tabs{display:flex;overflow-x:auto;border-bottom:1px solid #1f2a3c;margin:-4px 0 8px}
 .mt-tab{flex:1;white-space:nowrap;padding:9px 6px;font-size:12px;font-weight:600;color:#64748b;border-bottom:2px solid transparent}
@@ -4706,6 +4707,7 @@ function render(el,k){
    <div class="mt-tabs">${tabs.map(t=>`<button class="mt-tab ${t[0]===k?'on':''}" onclick="MT.tab('${t[0]}')">${t[1]}</button>`).join('')}</div>
    <div class="mt-bar">
      <select class="mt-sel" onchange="MT.mkt(this.value)">${digitMarkets().map(m=>`<option value="${m}" ${m===state.market?'selected':''}>${marketLabel(m)}</option>`).join('')}</select>
+     <button id="mt-acct" class="acx-chip" onclick="ACX.open()">ACCOUNT</button>
      <div class="mt-bal" id="mt-bal">$${fmt(state.balance)}</div></div>
    <div class="mt-ss">${[30,50,60,120,1000].map(n=>`<button class="${b.sampleSize===n?'on':''}" onclick="MT.size('${k}',${n})">${n}</button>`).join('')}</div>
    <div class="mt-box">
@@ -4748,6 +4750,7 @@ const _render=window.renderPage;
 let _lastR=0,_lastK=null,_pendR=null;
 window.renderPage=function(){
   const k=state.currentPage;
+  document.body.classList.toggle('mt-on',MQ.matches&&!!CFG[k]);
   /* while a bot is running, redraw at most every 350ms so the screen never competes with the order path */
   if(CFG[k]&&state[k].autoRunning&&k===_lastK){
     const wait=350-(performance.now()-_lastR);
@@ -4771,6 +4774,59 @@ setInterval(()=>{const r=document.getElementById('mt-root');if(!r||document.hidd
   const rb=g('mt-run');if(rb){rb.classList.toggle('running',!!b.autoRunning);rb.textContent=b.autoRunning?'■ STOP TRADES':'▶ START TRADES';}
   chart();},500);
 MQ.addEventListener('change',()=>renderPage());
+})();
+</script>
+
+
+<!-- ===================== MOBILE ACCOUNT SWITCHER (demo <-> real without logging in again) ===================== -->
+<style>
+.acx-chip{font:700 10px 'JetBrains Mono',monospace;padding:5px 8px;border-radius:8px;white-space:nowrap;display:inline-flex;align-items:center;gap:3px;border:1px solid transparent}
+.acx-chip.demo{background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.35)}
+.acx-chip.real{background:rgba(239,68,68,.15);color:#f87171;border-color:rgba(239,68,68,.4)}
+@media(min-width:640px){#hdr-acct{display:none!important}}
+#acx-sheet{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;background:rgba(0,0,0,.6)}
+#acx-sheet>div{width:100%;max-width:520px;margin:0 auto;background:#111827;border:1px solid #1f2a3c;border-radius:18px 18px 0 0;padding:14px 14px calc(16px + env(safe-area-inset-bottom,0px))}
+#acx-sheet .row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 12px;margin-top:8px;border-radius:12px;background:#1a2332;border:1px solid #1f2a3c}
+#acx-sheet .row.cur{border-color:#00e676}
+#acx-sheet .tag{font:700 10px 'JetBrains Mono',monospace;padding:3px 7px;border-radius:6px}
+</style>
+<script>
+(function(){
+const typ=a=>String(a&&a.account_type||'').toLowerCase()==='real'?'real':'demo';
+const sess=()=>window.Auth&&Auth.session;
+const money=a=>{const n=Number(a.balance);return isFinite(n)?(a.currency||'')+' '+n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):''};
+
+function close(){const e=document.getElementById('acx-sheet');if(e)e.remove();}
+function doSwitch(id){
+  const s=sess(),a=s&&s.account_list.find(x=>x.account_id===id);if(!a||id===s.selected_account){close();return;}
+  const go=()=>{close();showToast('Switching to '+typ(a).toUpperCase()+' account '+id+'…','info');Auth.switchAccount(id);};
+  const open=state.openContracts.length,run=['eo','ou','md','rf'].some(k=>state[k].autoRunning);
+  const note=(run?' Running bots will stop.':'')+(open?` ${open} open trade(s) will no longer be tracked here.`:'');
+  if(typ(a)==='real'){close();openModal('Switch to REAL account','Trades on '+id+' use real money.'+note,go);}
+  else if(run||open){close();openModal('Switch to DEMO account','Switch to '+id+'?'+note,go);}
+  else go();
+}
+window.ACX={switch:doSwitch,close,
+  open(){
+    const s=sess();if(!s||!s.account_list||!s.account_list.length){showToast('Connect to Deriv first','warn');return;}
+    close();const d=document.createElement('div');d.id='acx-sheet';d.onclick=e=>{if(e.target===d)close();};
+    d.innerHTML='<div><div style="font-weight:700;font-size:14px">Switch account</div><div style="font-size:11px;color:#64748b;margin-top:2px">No need to log in again. Switching stops running bots.</div>'+
+      s.account_list.map(a=>{const cur=a.account_id===s.selected_account,t=typ(a);
+        return `<button class="row ${cur?'cur':''}" onclick="ACX.switch('${a.account_id}')"><span class="tag ${t==='real'?'bg-red-500/20 text-red-400':'bg-amber-500/20 text-amber-400'}" style="${t==='real'?'background:rgba(239,68,68,.18);color:#f87171':'background:rgba(245,158,11,.18);color:#fbbf24'}">${t.toUpperCase()}</span><span style="flex:1;font:600 12px 'JetBrains Mono',monospace">${a.account_id}</span><span style="font:600 12px 'JetBrains Mono',monospace;color:#94a3b8">${cur?money({balance:state.balance,currency:a.currency}):money(a)}</span>${cur?'<span style="color:#00e676">✓</span>':''}</button>`;}).join('')+'</div>';
+    document.body.appendChild(d);}};
+
+/* header chip (phones only) */
+const bal=document.getElementById('header-balance'),box=bal&&bal.parentElement;
+if(box&&!document.getElementById('hdr-acct')){const b=document.createElement('button');b.id='hdr-acct';b.className='acx-chip';b.style.display='none';b.onclick=()=>ACX.open();box.parentElement.insertBefore(b,box);}
+
+function paint(){
+  const s=sess(),ok=s&&s.selected_account,t=ok?typ(s):'';
+  const h=document.getElementById('hdr-acct');
+  if(h){h.className='acx-chip '+t;h.style.display=ok?'':'none';h.textContent=ok?t.toUpperCase()+' ▾':'';}
+  const m=document.getElementById('mt-acct');
+  if(m){m.className='acx-chip '+t;m.textContent=ok?t.toUpperCase()+' ▾':'ACCOUNT';}
+}
+setInterval(paint,600);paint();
 })();
 </script>
 
